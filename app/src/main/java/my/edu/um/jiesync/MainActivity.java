@@ -5,6 +5,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import my.edu.um.jiesync.notifications.NotificationHelper;
 import my.edu.um.jiesync.ui.HeatmapScreen;
 import my.edu.um.jiesync.ui.LoginScreen;
 import my.edu.um.jiesync.ui.ProfileLeaderboardScreen;
@@ -18,6 +19,9 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         BottomNavigationView bottomNav = findViewById(R.id.bottom_navigation);
+
+        // FR4.3: ask once for notification permission (Android 13+) so ticket updates can be shown
+        NotificationHelper.requestPermissionIfNeeded(this);
 
         // Start at Screen 01 (Login)
         if (savedInstanceState == null) {

@@ -1,0 +1,34 @@
+package my.edu.um.jiesync;
+
+import android.app.Application;
+
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+
+import my.edu.um.jiesync.notifications.NotificationHelper;
+import my.edu.um.jiesync.notifications.PushTokenManager;
+import my.edu.um.jiesync.notifications.TicketStatusWatcher;
+
+/**
+ * App-wide setup for FR4.3 push notifications. Hooks into Firebase sign-in/sign-out so no
+ * other screen needs changing: as soon as anyone logs in, this device's push token is saved
+ * and their reported tickets are watched for status changes.
+ */
+public class JieSyncApp extends Application {
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        NotificationHelper.createChannels(this);
+
+        FirebaseAuth.getInstance().addAuthStateListener(auth -> {
+            FirebaseUser user = auth.getCurrentUser();
+            if (user != null) {
+                PushTokenManager.syncTokenForCurrentUser();
+                TicketStatusWatcher.start(this, user.getUid());
+            } else {
+                TicketStatusWatcher.stop();
+            }
+        });
+    }
+}
