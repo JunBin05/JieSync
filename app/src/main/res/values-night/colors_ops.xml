@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DARK-mode versions of the Operations Dispatch colours (Module 4).
+     Android picks these automatically when the phone is in dark mode.
+     Tuned for the dark card colour #1E293B from Wuey Yong's night theme;
+     text/background pairs meet WCAG AA contrast (NFR 2). -->
+<resources>
+    <!-- Low severity stripe is lighter so it stays visible on dark cards -->
+    <color name="ops_severity_low">#94A3B8</color>
+
+    <!-- Status pill (background / text): deep tint + light text -->
+    <color name="ops_status_reported_bg">#7F1D1D</color>
+    <color name="ops_status_reported_text">#FECACA</color>
+    <color name="ops_status_dispatched_bg">#78350F</color>
+    <color name="ops_status_dispatched_text">#FDE68A</color>
+    <color name="ops_status_in_repair_bg">#1E3A8A</color>
+    <color name="ops_status_in_repair_text">#BFDBFE</color>
+    <color name="ops_status_pending_bg">#4C1D95</color>
+    <color name="ops_status_pending_text">#DDD6FE</color>
+    <color name="ops_status_resolved_bg">#064E3B</color>
+    <color name="ops_status_resolved_text">#A7F3D0</color>
+
+    <!-- Overdue / critical SLA text: lighter red for contrast on dark cards -->
+    <color name="ops_alert_text">#F87171</color>
+</resources>

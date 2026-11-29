@@ -113,6 +113,8 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
         private final TextView tvInfo;
         private final MaterialButton btnPrimary;
         private final MaterialButton btnDetails;
+        /** Theme text colour from item_ticket.xml (follows light/dark mode). */
+        private final ColorStateList defaultInfoColor;
 
         TicketViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -126,6 +128,7 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
             tvInfo = itemView.findViewById(R.id.tv_ticket_info);
             btnPrimary = itemView.findViewById(R.id.btn_accept_dispatch);
             btnDetails = itemView.findViewById(R.id.btn_view_details);
+            defaultInfoColor = tvInfo.getTextColors();
 
             btnPrimary.setOnClickListener(v -> {
                 int pos = getBindingAdapterPosition();
@@ -193,7 +196,11 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
                 }
             }
             tvInfo.setText(TextUtils.join("  ·  ", parts));
-            tvInfo.setTextColor(color(ctx, alert ? R.color.emergency_red : R.color.slate_gray));
+            if (alert) {
+                tvInfo.setTextColor(color(ctx, R.color.ops_alert_text)); // red, lighter in dark mode
+            } else {
+                tvInfo.setTextColor(defaultInfoColor);
+            }
         }
 
         private void bindPrimaryButton(Context ctx, Ticket t) {

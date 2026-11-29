@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/water_blue"
+    android:background="?android:attr/colorBackground"
     android:fillViewport="true">
 
     <LinearLayout
@@ -27,7 +27,7 @@
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
                 android:text="←"
-                android:textColor="@color/dark_slate"
+                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="22sp"
                 android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
                 android:layout_marginStart="14dp"
                 android:layout_toEndOf="@id/btn_back"
                 android:text="Achievements &amp; Leaders"
-                android:textColor="@color/dark_slate"
+                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
@@ -51,7 +51,7 @@
                 android:layout_centerVertical="true"
                 android:gravity="center"
                 android:text="ⓘ"
-                android:textColor="@color/slate_gray"
+                android:textColor="?android:attr/textColorSecondary"
                 android:textSize="18sp" />
         </RelativeLayout>
 
@@ -63,8 +63,8 @@
             android:layout_marginTop="16dp"
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
-            app:cardBackgroundColor="#F1F6FD"
-            app:strokeColor="#E2E8F0"
+            app:cardBackgroundColor="?attr/colorSurface"
+            app:strokeColor="?attr/colorOutlineVariant"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -81,7 +81,7 @@
                     android:layout_height="64dp"
                     app:cardCornerRadius="32dp"
                     app:cardElevation="0dp"
-                    app:cardBackgroundColor="#D1E7DD"
+                    app:cardBackgroundColor="?attr/colorSurfaceVariant"
                     app:strokeWidth="0dp">
 
                     <TextView
@@ -100,7 +100,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="Lee Wuey Yong"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
@@ -110,7 +110,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="Student • KK10 • FSKTM"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp" />
 
                 <!-- Split Rank Title & XP Row -->
@@ -128,7 +128,7 @@
                         android:layout_marginEnd="6dp"
                         app:cardCornerRadius="12dp"
                         app:cardElevation="0dp"
-                        app:cardBackgroundColor="@color/water_blue"
+                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
                         app:strokeWidth="0dp">
 
                         <TextView
@@ -137,7 +137,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:text="Overall Rank: King of Toilets"
-                            android:textColor="@color/dark_slate"
+                            android:textColor="?android:attr/textColorPrimary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
                     </com.google.android.material.card.MaterialCardView>
@@ -148,7 +148,7 @@
                         android:layout_height="match_parent"
                         app:cardCornerRadius="12dp"
                         app:cardElevation="0dp"
-                        app:cardBackgroundColor="@color/water_blue"
+                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
                         app:strokeWidth="0dp">
 
                         <TextView
@@ -157,7 +157,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:text="420 XP"
-                            android:textColor="@color/cobalt_blue"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </com.google.android.material.card.MaterialCardView>
@@ -172,7 +172,7 @@
             android:layout_marginTop="18dp"
             app:cardCornerRadius="21dp"
             app:cardElevation="0dp"
-            app:cardBackgroundColor="#EDF2F7"
+            app:cardBackgroundColor="?attr/colorSurfaceVariant"
             app:strokeWidth="0dp">
 
             <LinearLayout
@@ -187,12 +187,12 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:backgroundTint="@color/cobalt_blue"
+                    android:backgroundTint="?attr/colorPrimary"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="Overall"
                     android:textAllCaps="false"
-                    android:textColor="@color/pure_white"
+                    android:textColor="?attr/colorOnPrimary"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     app:cornerRadius="18dp"
@@ -205,7 +205,7 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:text="Hostels (KK)"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -216,7 +216,7 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:text="Faculties"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -241,7 +241,7 @@
                     android:layout_width="28dp"
                     android:layout_height="wrap_content"
                     android:text="1"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -250,7 +250,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Alex (KK12)"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -258,7 +258,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="520 XP"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -270,7 +270,7 @@
                 android:layout_marginVertical="3dp"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
-                app:cardBackgroundColor="#E6F0FD"
+                app:cardBackgroundColor="?attr/colorPrimaryContainer"
                 app:strokeWidth="0dp">
 
                 <LinearLayout
@@ -284,7 +284,7 @@
                         android:layout_width="28dp"
                         android:layout_height="wrap_content"
                         android:text="2"
-                        android:textColor="@color/cobalt_blue"
+                        android:textColor="?attr/colorOnPrimaryContainer"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -293,7 +293,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="You (KK10)"
-                        android:textColor="@color/cobalt_blue"
+                        android:textColor="?attr/colorOnPrimaryContainer"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -301,7 +301,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="420 XP"
-                        android:textColor="@color/cobalt_blue"
+                        android:textColor="?attr/colorOnPrimaryContainer"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -319,7 +319,7 @@
                     android:layout_width="28dp"
                     android:layout_height="wrap_content"
                     android:text="3"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -328,7 +328,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Sarah (KK10)"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -336,7 +336,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="390 XP"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -349,7 +349,7 @@
             android:layout_marginTop="22dp"
             android:layout_gravity="center_horizontal"
             android:text="Campus Achievements"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -368,8 +368,8 @@
                 android:layout_marginEnd="5dp"
                 app:cardCornerRadius="14dp"
                 app:cardElevation="0dp"
-                app:cardBackgroundColor="@color/pure_white"
-                app:strokeColor="#E2E8F0"
+                app:cardBackgroundColor="?attr/colorSurface"
+                app:strokeColor="?attr/colorOutlineVariant"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -384,7 +384,7 @@
                         android:layout_height="38dp"
                         app:cardCornerRadius="10dp"
                         app:cardElevation="0dp"
-                        app:cardBackgroundColor="#EAF2FD"
+                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
                         app:strokeWidth="0dp">
 
                         <TextView
@@ -392,7 +392,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:text="KK"
-                            android:textColor="@color/cobalt_blue"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </com.google.android.material.card.MaterialCardView>
@@ -403,7 +403,7 @@
                         android:layout_marginTop="8dp"
                         android:gravity="center"
                         android:text="KK10 Tier (3rd)"
-                        android:textColor="@color/dark_slate"
+                        android:textColor="?android:attr/textColorPrimary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -413,7 +413,7 @@
                         android:layout_marginTop="4dp"
                         android:gravity="center"
                         android:text="Hostel Active"
-                        android:textColor="@color/slate_gray"
+                        android:textColor="?android:attr/textColorSecondary"
                         android:textSize="9sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -426,8 +426,8 @@
                 android:layout_marginHorizontal="3dp"
                 app:cardCornerRadius="14dp"
                 app:cardElevation="0dp"
-                app:cardBackgroundColor="@color/pure_white"
-                app:strokeColor="#E2E8F0"
+                app:cardBackgroundColor="?attr/colorSurface"
+                app:strokeColor="?attr/colorOutlineVariant"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -442,7 +442,7 @@
                         android:layout_height="38dp"
                         app:cardCornerRadius="10dp"
                         app:cardElevation="0dp"
-                        app:cardBackgroundColor="#E6F8F0"
+                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
                         app:strokeWidth="0dp">
 
                         <TextView
@@ -461,7 +461,7 @@
                         android:layout_marginTop="8dp"
                         android:gravity="center"
                         android:text="FSKTM Rank (2nd)"
-                        android:textColor="@color/dark_slate"
+                        android:textColor="?android:attr/textColorPrimary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -471,7 +471,7 @@
                         android:layout_marginTop="4dp"
                         android:gravity="center"
                         android:text="Faculty Rank"
-                        android:textColor="@color/slate_gray"
+                        android:textColor="?android:attr/textColorSecondary"
                         android:textSize="9sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -484,8 +484,8 @@
                 android:layout_marginStart="5dp"
                 app:cardCornerRadius="14dp"
                 app:cardElevation="0dp"
-                app:cardBackgroundColor="@color/pure_white"
-                app:strokeColor="#E2E8F0"
+                app:cardBackgroundColor="?attr/colorSurface"
+                app:strokeColor="?attr/colorOutlineVariant"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -500,7 +500,7 @@
                         android:layout_height="38dp"
                         app:cardCornerRadius="10dp"
                         app:cardElevation="0dp"
-                        app:cardBackgroundColor="#FEF3C7"
+                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
                         app:strokeWidth="0dp">
 
                         <TextView
@@ -519,7 +519,7 @@
                         android:layout_marginTop="8dp"
                         android:gravity="center"
                         android:text="Batch '24 Leader"
-                        android:textColor="@color/dark_slate"
+                        android:textColor="?android:attr/textColorPrimary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -529,7 +529,7 @@
                         android:layout_marginTop="4dp"
                         android:gravity="center"
                         android:text="Class Badge"
-                        android:textColor="@color/slate_gray"
+                        android:textColor="?android:attr/textColorSecondary"
                         android:textSize="9sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/pure_white"
+    android:background="?android:attr/colorBackground"
     android:padding="24dp">
 
     <!-- Centered Form Container -->
@@ -42,7 +42,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/app_subtitle"
-            android:textColor="@color/slate_gray"
+            android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
 
         <!-- Role Toggle (Community vs Operations) -->
@@ -50,7 +50,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="28dp"
-            app:cardBackgroundColor="@color/water_blue"
+            app:cardBackgroundColor="?attr/colorSurfaceVariant"
             app:cardCornerRadius="24dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
@@ -66,10 +66,10 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:backgroundTint="@color/cobalt_blue"
+                    android:backgroundTint="?attr/colorPrimary"
                     android:text="@string/role_community"
                     android:textAllCaps="false"
-                    android:textColor="@color/pure_white"
+                    android:textColor="?attr/colorOnPrimary"
                     android:textSize="12sp"
                     app:cornerRadius="20dp"
                     app:elevation="0dp" />
@@ -82,7 +82,7 @@
                     android:layout_weight="1"
                     android:text="@string/role_operations"
                     android:textAllCaps="false"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp"
                     app:cornerRadius="20dp" />
             </LinearLayout>
@@ -99,14 +99,16 @@
             app:boxCornerRadiusBottomStart="12dp"
             app:boxCornerRadiusTopEnd="12dp"
             app:boxCornerRadiusTopStart="12dp"
-            app:boxStrokeColor="@color/cobalt_blue">
+            app:boxStrokeColor="?attr/colorPrimary">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/et_email"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="@string/hint_email"
-                android:inputType="textEmailAddress" />
+                android:inputType="textEmailAddress"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textColorHint="?android:attr/textColorSecondary" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <!-- Password Input Field -->
@@ -127,7 +129,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="@string/hint_password"
-                android:inputType="textPassword" />
+                android:inputType="textPassword"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textColorHint="?android:attr/textColorSecondary" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <!-- Forgot Password Link -->
@@ -138,7 +142,7 @@
             android:layout_gravity="end"
             android:layout_marginTop="10dp"
             android:text="@string/action_forgot_password"
-            android:textColor="@color/cobalt_blue"
+            android:textColor="?attr/colorPrimary"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -151,6 +155,7 @@
             android:backgroundTint="@color/emerald_green"
             android:text="@string/action_login"
             android:textAllCaps="false"
+            android:textColor="@color/pure_white"
             android:textSize="15sp"
             app:cornerRadius="10dp"
             app:elevation="0dp" />
@@ -162,7 +167,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:text="@string/hint_register"
-            android:textColor="@color/slate_gray"
+            android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
 
     </LinearLayout>

@@ -8,10 +8,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="14dp"
-    app:cardBackgroundColor="@color/pure_white"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="16dp"
     app:cardElevation="0dp"
-    app:strokeColor="@color/ops_card_stroke"
+    app:strokeColor="?attr/colorOutlineVariant"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -44,7 +44,7 @@
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
                     android:layout_toStartOf="@id/card_status_pill"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp"
                     tools:text="Ticket #JS-1042" />
 
@@ -77,7 +77,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:textColor="@color/dark_slate"
+                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 tools:text="KK10 • Block B (Ground Floor)" />
@@ -87,7 +87,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:textColor="@color/slate_gray"
+                android:textColor="?android:attr/textColorSecondary"
                 android:textSize="12sp"
                 tools:text="Stall 2 • Toilet Bowl Overflow" />
 
@@ -97,7 +97,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="28dp"
                 android:layout_marginTop="10dp"
-                app:cardBackgroundColor="@color/ops_chip_dark"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
                 app:cardCornerRadius="8dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -108,7 +108,7 @@
                     android:layout_height="match_parent"
                     android:gravity="center"
                     android:paddingHorizontal="10dp"
-                    android:textColor="@color/pure_white"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     tools:text="⚡ Urgent leak  ·  AI Severity 5/5 · Critical" />
@@ -120,7 +120,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="@color/slate_gray"
+                android:textColor="?android:attr/textColorSecondary"
                 android:textSize="12sp"
                 tools:text="⏰ SLA: 28m left  ·  reported 32m ago" />
 
@@ -160,11 +160,11 @@
                     android:insetBottom="0dp"
                     android:text="View Details"
                     android:textAllCaps="false"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ops_outline"
+                    app:strokeColor="?attr/colorOutline"
                     app:strokeWidth="1dp" />
             </LinearLayout>
         </LinearLayout>
