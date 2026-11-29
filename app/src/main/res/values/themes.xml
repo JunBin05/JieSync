@@ -1,9 +1,13 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.JieSync" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+    <!-- Light application theme extending Material3 DayNight NoActionBar -->
+    <style name="Theme.JieSync" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Light Theme Semantic Colors -->
+        <item name="colorPrimary">@color/cobalt_blue</item>
+        <item name="colorOnPrimary">@color/pure_white</item>
+        <item name="colorSecondary">@color/emerald_green</item>
+        <item name="android:colorBackground">#F8FAFC</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#1F2937</item>
+        <item name="colorOnBackground">#1F2937</item>
     </style>
-
-    <style name="Theme.JieSync" parent="Base.Theme.JieSync" />
 </resources>

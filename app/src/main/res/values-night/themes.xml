@@ -1,7 +1,13 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.JieSync" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your dark theme here. -->
-        <!-- <item name="colorPrimary">@color/my_dark_primary</item> -->
+    <!-- Dark application theme extending Material3 DayNight NoActionBar -->
+    <style name="Theme.JieSync" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Dark Theme Semantic Colors -->
+        <item name="colorPrimary">#60A5FA</item>
+        <item name="colorOnPrimary">#0F172A</item>
+        <item name="colorSecondary">#34D399</item>
+        <item name="android:colorBackground">#0F172A</item>
+        <item name="colorSurface">#1E293B</item>
+        <item name="colorOnSurface">#F8FAFC</item>
+        <item name="colorOnBackground">#F8FAFC</item>
     </style>
 </resources>

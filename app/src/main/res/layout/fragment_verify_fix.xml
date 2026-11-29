@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/water_blue"
+    android:background="?android:attr/colorBackground"
     android:fillViewport="true">
 
     <LinearLayout
@@ -21,7 +21,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Verify Facility Fix"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -31,7 +31,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="Community validation: 2-of-3 consensus required"
-            android:textColor="@color/slate_gray"
+            android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
 
         <!-- Incident Metadata Card -->
@@ -42,8 +42,8 @@
             android:layout_marginTop="16dp"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
-            app:cardBackgroundColor="@color/pure_white"
-            app:strokeColor="#E2E8F0"
+            app:cardBackgroundColor="?attr/colorSurface"
+            app:strokeColor="?attr/colorOutlineVariant"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -70,7 +70,7 @@
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
                         android:text="12 mins ago"
-                        android:textColor="@color/slate_gray"
+                        android:textColor="?android:attr/textColorSecondary"
                         android:textSize="11sp" />
                 </RelativeLayout>
 
@@ -80,7 +80,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="KK10 - Block B (Ground Floor)"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
@@ -90,7 +90,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="Cubicle 2 • Toilet Bowl Overflow Repaired"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -101,7 +101,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Repair Proof Comparison"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -119,8 +119,8 @@
                 android:layout_marginEnd="6dp"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
-                app:cardBackgroundColor="#F1F5F9"
-                app:strokeColor="#CBD5E1"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
+                app:strokeColor="?attr/colorOutline"
                 app:strokeWidth="1dp">
 
                 <RelativeLayout
@@ -158,8 +158,8 @@
                 android:layout_marginStart="6dp"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
-                app:cardBackgroundColor="#F1F5F9"
-                app:strokeColor="#CBD5E1"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
+                app:strokeColor="?attr/colorOutline"
                 app:strokeWidth="1dp">
 
                 <RelativeLayout
@@ -198,8 +198,8 @@
             android:layout_marginTop="16dp"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
-            app:cardBackgroundColor="@color/pure_white"
-            app:strokeColor="#E2E8F0"
+            app:cardBackgroundColor="?attr/colorSurface"
+            app:strokeColor="?attr/colorOutlineVariant"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -216,7 +216,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Consensus Progress"
-                        android:textColor="@color/dark_slate"
+                        android:textColor="?android:attr/textColorPrimary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -226,7 +226,7 @@
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
                         android:text="1 / 2 Verified"
-                        android:textColor="@color/cobalt_blue"
+                        android:textColor="?attr/colorPrimary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </RelativeLayout>
@@ -247,7 +247,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="1 more student verification required to close ticket"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -267,7 +267,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
-                android:backgroundTint="@color/pure_white"
+                android:backgroundTint="?attr/colorSurface"
                 android:text="Still Broken"
                 android:textAllCaps="false"
                 android:textColor="@color/emergency_red"

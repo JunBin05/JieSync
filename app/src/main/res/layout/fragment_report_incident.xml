@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/water_blue"
+    android:background="?android:attr/colorBackground"
     android:fillViewport="true">
 
     <LinearLayout
@@ -21,7 +21,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Report Incident"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -31,7 +31,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="Fast-track repair via AI triage and consensus"
-            android:textColor="@color/slate_gray"
+            android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
 
         <!-- Auto-detected Facility Card -->
@@ -42,8 +42,8 @@
             android:layout_marginTop="16dp"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
-            app:cardBackgroundColor="@color/pure_white"
-            app:strokeColor="#E2E8F0"
+            app:cardBackgroundColor="?attr/colorSurface"
+            app:strokeColor="?attr/colorOutlineVariant"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -56,7 +56,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="DETECTED FACILITY (GPS)"
-                    android:textColor="@color/cobalt_blue"
+                    android:textColor="?attr/colorPrimary"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
@@ -66,7 +66,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="KK10 - Block B (Ground Floor)"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -76,7 +76,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="Restroom Male 01 • Accuracy: ±4m"
-                    android:textColor="@color/slate_gray"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -87,7 +87,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Photo Evidence (AI Auto-Classification)"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -98,8 +98,8 @@
             android:layout_marginTop="8dp"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
-            app:cardBackgroundColor="#F1F5F9"
-            app:strokeColor="#CBD5E1"
+            app:cardBackgroundColor="?attr/colorSurfaceVariant"
+            app:strokeColor="?attr/colorOutline"
             app:strokeWidth="1dp">
 
             <RelativeLayout
@@ -126,14 +126,14 @@
                         android:layout_width="40dp"
                         android:layout_height="40dp"
                         android:src="@android:drawable/ic_menu_camera"
-                        app:tint="@color/cobalt_blue" />
+                        app:tint="?attr/colorPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="Tap to capture photo"
-                        android:textColor="@color/dark_slate"
+                        android:textColor="?android:attr/textColorPrimary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -142,7 +142,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:text="Edge AI identifies fault severity automatically"
-                        android:textColor="@color/slate_gray"
+                        android:textColor="?android:attr/textColorSecondary"
                         android:textSize="11sp" />
                 </LinearLayout>
 
@@ -156,7 +156,7 @@
                     android:layout_alignParentStart="true"
                     app:cardCornerRadius="8dp"
                     app:cardElevation="2dp"
-                    app:cardBackgroundColor="@color/pure_white"
+                    app:cardBackgroundColor="?attr/colorSurface"
                     app:strokeWidth="0dp">
 
                     <TextView
@@ -179,7 +179,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Fault Category"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -199,10 +199,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:layout_marginEnd="8dp"
-                    android:backgroundTint="@color/cobalt_blue"
+                    android:backgroundTint="?attr/colorPrimary"
                     android:text="Toilet Overflow"
                     android:textAllCaps="false"
-                    android:textColor="@color/pure_white"
+                    android:textColor="?attr/colorOnPrimary"
                     android:textSize="12sp"
                     app:cornerRadius="19dp"
                     app:elevation="0dp" />
@@ -213,13 +213,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:layout_marginEnd="8dp"
-                    android:backgroundTint="@color/pure_white"
+                    android:backgroundTint="?attr/colorSurface"
                     android:text="Water Leakage"
                     android:textAllCaps="false"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="12sp"
                     app:cornerRadius="19dp"
-                    app:strokeColor="#CBD5E1" />
+                    app:strokeColor="?attr/colorOutline" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/chip_pipe_burst"
@@ -227,26 +227,26 @@
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:layout_marginEnd="8dp"
-                    android:backgroundTint="@color/pure_white"
+                    android:backgroundTint="?attr/colorSurface"
                     android:text="Pipe Burst"
                     android:textAllCaps="false"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="12sp"
                     app:cornerRadius="19dp"
-                    app:strokeColor="#CBD5E1" />
+                    app:strokeColor="?attr/colorOutline" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/chip_no_water"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
-                    android:backgroundTint="@color/pure_white"
+                    android:backgroundTint="?attr/colorSurface"
                     android:text="No Water Supply"
                     android:textAllCaps="false"
-                    android:textColor="@color/dark_slate"
+                    android:textColor="?android:attr/textColorPrimary"
                     android:textSize="12sp"
                     app:cornerRadius="19dp"
-                    app:strokeColor="#CBD5E1" />
+                    app:strokeColor="?attr/colorOutline" />
             </LinearLayout>
         </HorizontalScrollView>
 
@@ -256,7 +256,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Urgency Level (SLA Window)"
-            android:textColor="@color/dark_slate"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -273,13 +273,13 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
-                android:backgroundTint="@color/pure_white"
+                android:backgroundTint="?attr/colorSurface"
                 android:text="Low (24h)"
                 android:textAllCaps="false"
-                android:textColor="@color/dark_slate"
+                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="11sp"
                 app:cornerRadius="10dp"
-                app:strokeColor="#CBD5E1" />
+                app:strokeColor="?attr/colorOutline" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_urgency_medium"
@@ -288,13 +288,13 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:layout_marginHorizontal="4dp"
-                android:backgroundTint="@color/pure_white"
+                android:backgroundTint="?attr/colorSurface"
                 android:text="Medium (6h)"
                 android:textAllCaps="false"
-                android:textColor="@color/dark_slate"
+                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="11sp"
                 app:cornerRadius="10dp"
-                app:strokeColor="#CBD5E1" />
+                app:strokeColor="?attr/colorOutline" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_urgency_critical"
