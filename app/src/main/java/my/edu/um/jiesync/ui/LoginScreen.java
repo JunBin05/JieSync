@@ -1,19 +1,24 @@
 package my.edu.um.jiesync.ui;
 
+import android.animation.ObjectAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.transition.TransitionManager;
 import android.util.Patterns;
 import android.util.TypedValue;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,8 +33,14 @@ import androidx.fragment.app.FragmentManager;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthException;
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException;
+import com.google.firebase.auth.FirebaseAuthInvalidUserException;
+import com.google.firebase.auth.FirebaseAuthUserCollisionException;
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -67,6 +78,8 @@ public class LoginScreen extends Fragment {
     private FirebaseFirestore db;
 
     private ViewGroup cardLoginForm;
+    private View cardLoginError;
+    private TextView tvLoginError;
     private MaterialButton btnRoleCommunity;
     private MaterialButton btnRoleOperations;
     private MaterialButton btnLogin;
@@ -110,6 +123,8 @@ public class LoginScreen extends Fragment {
 
     private void bindViews(View view) {
         cardLoginForm = view.findViewById(R.id.card_login_form);
+        cardLoginError = view.findViewById(R.id.card_login_error);
+        tvLoginError = view.findViewById(R.id.tv_login_error);
         btnRoleCommunity = view.findViewById(R.id.btn_role_community);
         btnRoleOperations = view.findViewById(R.id.btn_role_operations);
         btnLogin = view.findViewById(R.id.btn_login);
@@ -127,9 +142,24 @@ public class LoginScreen extends Fragment {
     }
 
     private void setupListeners() {
+        TextWatcher clearOnType = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (cardLoginError != null && cardLoginError.getVisibility() == View.VISIBLE) {
+                    hideInlineError();
+                }
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+        if (etEmail != null) etEmail.addTextChangedListener(clearOnType);
+        if (etPassword != null) etPassword.addTextChangedListener(clearOnType);
+        if (etFullName != null) etFullName.addTextChangedListener(clearOnType);
+        if (etDefaultZone != null) etDefaultZone.addTextChangedListener(clearOnType);
+
         if (btnRoleCommunity != null) {
             btnRoleCommunity.setOnClickListener(v -> {
                 selectedGroup = ToggleGroup.COMMUNITY;
+                clearErrors();
                 updateRoleUI();
             });
         }
@@ -137,6 +167,7 @@ public class LoginScreen extends Fragment {
         if (btnRoleOperations != null) {
             btnRoleOperations.setOnClickListener(v -> {
                 selectedGroup = ToggleGroup.OPERATIONS;
+                clearErrors();
                 if (isRegisterMode) {
                     setRegisterMode(false);
                 }
@@ -202,13 +233,13 @@ public class LoginScreen extends Fragment {
                         fetchUserProfileAndRoute(user.getUid(), email);
                     } else {
                         setLoading(false);
-                        showBanner("Authentication failed. Please try again.");
+                        showInlineError("Authentication failed. Please try again.");
                     }
                 })
                 .addOnFailureListener(e -> {
                     if (!isAdded()) return;
                     setLoading(false);
-                    showBanner("Login failed: " + e.getLocalizedMessage());
+                    showInlineError(formatAuthError(e, false));
                 });
     }
 
@@ -245,7 +276,7 @@ public class LoginScreen extends Fragment {
                     FirebaseUser firebaseUser = authResult.getUser();
                     if (firebaseUser == null) {
                         setLoading(false);
-                        showBanner("Registration failed. Please try again.");
+                        showInlineError("Registration failed. Please try again.");
                         return;
                     }
 
@@ -272,13 +303,13 @@ public class LoginScreen extends Fragment {
                             .addOnFailureListener(e -> {
                                 if (!isAdded()) return;
                                 setLoading(false);
-                                showBanner("Failed to save profile: " + e.getLocalizedMessage());
+                                showInlineError("Couldn't save your profile. Please check your connection and try again.");
                             });
                 })
                 .addOnFailureListener(e -> {
                     if (!isAdded()) return;
                     setLoading(false);
-                    showBanner("Registration failed: " + e.getLocalizedMessage());
+                    showInlineError(formatAuthError(e, true));
                 });
     }
 
@@ -300,7 +331,7 @@ public class LoginScreen extends Fragment {
                 .addOnFailureListener(e -> {
                     if (!isAdded()) return;
                     setLoading(false);
-                    showBanner("Reset failed: " + e.getLocalizedMessage());
+                    showInlineError(formatAuthError(e, false));
                 });
     }
 
@@ -322,7 +353,7 @@ public class LoginScreen extends Fragment {
                         int verificationsCount = verifLong != null ? verifLong.intValue() : 0;
 
                         if (selectedGroup == ToggleGroup.OPERATIONS && ROLE_STUDENT.equals(role)) {
-                            showBanner("Access denied • Account is registered as UM Resident");
+                            showInlineError("Access denied: this account is registered as a UM Resident, not Maintenance Staff.");
                             mAuth.signOut();
                             return;
                         }
@@ -333,7 +364,7 @@ public class LoginScreen extends Fragment {
                         String inferredRole = (fallbackEmail != null && fallbackEmail.endsWith("@um.edu.my"))
                                 ? ROLE_STAFF : ROLE_STUDENT;
                         if (selectedGroup == ToggleGroup.OPERATIONS && ROLE_STUDENT.equals(inferredRole)) {
-                            showBanner("Access denied • Maintenance Staff require @um.edu.my account");
+                            showInlineError("Access denied: Maintenance Staff accounts require an @um.edu.my email.");
                             mAuth.signOut();
                             return;
                         }
@@ -344,7 +375,7 @@ public class LoginScreen extends Fragment {
                 .addOnFailureListener(e -> {
                     if (!isAdded()) return;
                     setLoading(false);
-                    showBanner("Failed to load user profile: " + e.getLocalizedMessage());
+                    showInlineError("Unable to load your profile right now. Please check your connection.");
                 });
     }
 
@@ -431,6 +462,78 @@ public class LoginScreen extends Fragment {
         if (tilDefaultZone != null) tilDefaultZone.setError(null);
         if (tilEmail != null) tilEmail.setError(null);
         if (tilPassword != null) tilPassword.setError(null);
+        hideInlineError();
+    }
+
+    private void showInlineError(String message) {
+        if (!isAdded()) return;
+        if (cardLoginForm != null) {
+            TransitionManager.beginDelayedTransition(cardLoginForm);
+        }
+        if (tvLoginError != null) {
+            tvLoginError.setText(message);
+        }
+        if (cardLoginError != null) {
+            cardLoginError.setVisibility(View.VISIBLE);
+        }
+        if (cardLoginForm != null) {
+            int haptic = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    ? HapticFeedbackConstants.REJECT
+                    : HapticFeedbackConstants.LONG_PRESS;
+            cardLoginForm.performHapticFeedback(haptic);
+            ObjectAnimator.ofFloat(cardLoginForm, "translationX",
+                            0f, -14f, 14f, -10f, 10f, -5f, 5f, 0f)
+                    .setDuration(380)
+                    .start();
+        }
+    }
+
+    private void hideInlineError() {
+        if (cardLoginError != null && cardLoginError.getVisibility() != View.GONE) {
+            if (cardLoginForm != null) {
+                TransitionManager.beginDelayedTransition(cardLoginForm);
+            }
+            cardLoginError.setVisibility(View.GONE);
+        }
+    }
+
+    private String formatAuthError(@Nullable Exception e, boolean isRegistration) {
+        if (e instanceof FirebaseNetworkException) {
+            return "No internet connection. Please check your network and try again.";
+        }
+        if (e instanceof FirebaseAuthUserCollisionException) {
+            return "This UM email is already registered. Try logging in instead.";
+        }
+        if (e instanceof FirebaseAuthWeakPasswordException) {
+            return "Password is too weak. Use at least 6 characters.";
+        }
+        if (e instanceof FirebaseAuthInvalidUserException) {
+            return "No account found with this UM email. Register with Siswamail first.";
+        }
+        if (e instanceof FirebaseAuthInvalidCredentialsException) {
+            return isRegistration
+                    ? "Invalid email or password format. Please check and try again."
+                    : "Incorrect email or password. Please check and try again.";
+        }
+        if (e instanceof FirebaseAuthException) {
+            String code = ((FirebaseAuthException) e).getErrorCode();
+            if ("ERROR_TOO_MANY_REQUESTS".equals(code)) {
+                return "Too many failed attempts. Please wait a moment and try again.";
+            }
+            if ("ERROR_INVALID_CREDENTIAL".equals(code) || "ERROR_WRONG_PASSWORD".equals(code)) {
+                return "Incorrect email or password. Please check and try again.";
+            }
+            if ("ERROR_USER_DISABLED".equals(code)) {
+                return "This account has been disabled. Contact JPPHB Admin.";
+            }
+        }
+        String msg = (e != null && e.getLocalizedMessage() != null) ? e.getLocalizedMessage() : "";
+        if (msg.toLowerCase(Locale.ROOT).contains("network")) {
+            return "No internet connection. Please check your network and try again.";
+        }
+        return isRegistration
+                ? "Couldn't create account. Please check your details and try again."
+                : "Sign in failed. Please check your email and password.";
     }
 
     private String getTrimmedText(@Nullable TextInputEditText editText) {
