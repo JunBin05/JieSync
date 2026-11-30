@@ -1,13 +1,24 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Light application theme extending Material3 DayNight NoActionBar -->
+    <!-- Light application theme: Apple HIG-inspired Material3 DayNight -->
     <style name="Theme.JieSync" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Light Theme Semantic Colors -->
         <item name="colorPrimary">@color/cobalt_blue</item>
         <item name="colorOnPrimary">@color/pure_white</item>
         <item name="colorSecondary">@color/emerald_green</item>
-        <item name="android:colorBackground">#F8FAFC</item>
-        <item name="colorSurface">#FFFFFF</item>
-        <item name="colorOnSurface">#1F2937</item>
-        <item name="colorOnBackground">#1F2937</item>
+        <item name="colorSecondaryContainer">@color/pill_blue_bg</item>
+        <item name="colorOnSecondaryContainer">@color/cobalt_blue</item>
+        <item name="android:colorBackground">@color/ios_bg_light</item>
+        <item name="colorSurface">@color/ios_surface_light</item>
+        <item name="colorSurfaceVariant">@color/ios_surface_variant_light</item>
+        <item name="colorOnSurface">@color/dark_slate</item>
+        <item name="colorOnBackground">@color/dark_slate</item>
+        <item name="colorOutline">@color/ios_outline_light</item>
+        <item name="colorOutlineVariant">@color/ios_outline_light</item>
+        <item name="android:textColorPrimary">@color/dark_slate</item>
+        <item name="android:textColorSecondary">@color/slate_gray</item>
+        <item name="android:statusBarColor">@color/ambient_top</item>
+        <item name="android:navigationBarColor">@color/ios_bg_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+        <item name="elevationOverlayEnabled">false</item>
     </style>
 </resources>

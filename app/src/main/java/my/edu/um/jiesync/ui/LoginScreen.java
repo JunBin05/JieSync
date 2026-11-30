@@ -2,17 +2,23 @@ package my.edu.um.jiesync.ui;
 
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.Toast;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.textfield.TextInputLayout;
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
 
@@ -23,6 +29,8 @@ public class LoginScreen extends Fragment {
 
     private MaterialButton btnRoleCommunity;
     private MaterialButton btnRoleOperations;
+    private TextInputLayout tilEmail;
+    private TextView tvRegister;
 
     @Nullable
     @Override
@@ -31,9 +39,35 @@ public class LoginScreen extends Fragment {
 
         btnRoleCommunity = view.findViewById(R.id.btn_role_community);
         btnRoleOperations = view.findViewById(R.id.btn_role_operations);
+        tilEmail = view.findViewById(R.id.til_email);
+        tvRegister = view.findViewById(R.id.tv_register);
         Button btnLogin = view.findViewById(R.id.btn_login);
+        TextView tvForgot = view.findViewById(R.id.tv_forgot_password);
 
-        // Tap Community (Student) Role
+        // Apply initial Apple-style segmented control state & role-aware hints
+        updateRoleUI();
+
+        // Tactile spring feedback & subtle entrance choreography
+        UiMotion.attachSpringPress(btnRoleCommunity, btnRoleOperations, btnLogin, tvForgot, tvRegister);
+        UiMotion.playSubtleEntrance(view.findViewById(R.id.login_content_root));
+
+        if (tvRegister != null) {
+            tvRegister.setOnClickListener(v -> {
+                String msg = (selectedRole == UserRole.COMMUNITY)
+                        ? "Use your @siswa.um.edu.my email to create a JieSync account."
+                        : "Contact JPPHB Facilities Office to activate your maintenance account.";
+                GlassBanner.show(getActivity(), msg);
+            });
+        }
+
+        if (tvForgot != null) {
+            tvForgot.setOnClickListener(v -> GlassBanner.show(
+                    getActivity(),
+                    "Reset link will be sent to your UM email"
+            ));
+        }
+
+        // Tap UM Resident Role
         if (btnRoleCommunity != null) {
             btnRoleCommunity.setOnClickListener(v -> {
                 selectedRole = UserRole.COMMUNITY;
@@ -41,7 +75,7 @@ public class LoginScreen extends Fragment {
             });
         }
 
-        // Tap Operations Role
+        // Tap Maintenance Staff Role
         if (btnRoleOperations != null) {
             btnRoleOperations.setOnClickListener(v -> {
                 selectedRole = UserRole.OPERATIONS;
@@ -55,10 +89,10 @@ public class LoginScreen extends Fragment {
                 if (getActivity() instanceof MainActivity) {
                     MainActivity activity = (MainActivity) getActivity();
                     if (selectedRole == UserRole.COMMUNITY) {
-                        Toast.makeText(requireContext(), "Logged in as Student", Toast.LENGTH_SHORT).show();
+                        GlassBanner.show(activity, "Welcome back • UM Resident");
                         activity.loadFragment(new HeatmapScreen());
                     } else if (selectedRole == UserRole.OPERATIONS) {
-                        Toast.makeText(requireContext(), "Logged in as Operator / Contractor", Toast.LENGTH_SHORT).show();
+                        GlassBanner.show(activity, "Welcome back • Maintenance Staff");
                         activity.loadFragment(new OperationsQueueScreen());
                     }
                 }
@@ -69,32 +103,45 @@ public class LoginScreen extends Fragment {
     }
 
     private void updateRoleUI() {
-        int cobaltBlue = ContextCompat.getColor(requireContext(), R.color.cobalt_blue);
-        int slateGray = ContextCompat.getColor(requireContext(), R.color.slate_gray);
-        int pureWhite = ContextCompat.getColor(requireContext(), R.color.pure_white);
+        int activeBg = resolveThemeColor(com.google.android.material.R.attr.colorSurface);
+        int activeText = resolveThemeColor(android.R.attr.textColorPrimary);
+        int inactiveText = resolveThemeColor(android.R.attr.textColorSecondary);
 
-        if (selectedRole == UserRole.COMMUNITY) {
-            // Active Community
-            if (btnRoleCommunity != null) {
-                btnRoleCommunity.setBackgroundTintList(ColorStateList.valueOf(cobaltBlue));
-                btnRoleCommunity.setTextColor(pureWhite);
-            }
-            // Inactive Operations
-            if (btnRoleOperations != null) {
-                btnRoleOperations.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
-                btnRoleOperations.setTextColor(slateGray);
-            }
-        } else {
-            // Active Operations
-            if (btnRoleOperations != null) {
-                btnRoleOperations.setBackgroundTintList(ColorStateList.valueOf(cobaltBlue));
-                btnRoleOperations.setTextColor(pureWhite);
-            }
-            // Inactive Community
-            if (btnRoleCommunity != null) {
-                btnRoleCommunity.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
-                btnRoleCommunity.setTextColor(slateGray);
+        boolean isResident = (selectedRole == UserRole.COMMUNITY);
+        applySegmentStyle(btnRoleCommunity, isResident, activeBg, activeText, inactiveText);
+        applySegmentStyle(btnRoleOperations, !isResident, activeBg, activeText, inactiveText);
+
+        if (tilEmail != null) {
+            tilEmail.setHint(getString(isResident ? R.string.hint_email : R.string.hint_email_staff));
+        }
+
+        if (tvRegister != null) {
+            String fullText = getString(isResident ? R.string.hint_register : R.string.hint_register_staff);
+            String accentPart = isResident ? "Register with Siswamail" : "Contact JPPHB Admin";
+            int start = fullText.indexOf(accentPart);
+            if (start >= 0) {
+                SpannableString spannable = new SpannableString(fullText);
+                int primaryColor = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+                spannable.setSpan(new ForegroundColorSpan(primaryColor), start, start + accentPart.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                spannable.setSpan(new StyleSpan(Typeface.BOLD), start, start + accentPart.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                tvRegister.setText(spannable);
+            } else {
+                tvRegister.setText(fullText);
             }
         }
+    }
+
+    private void applySegmentStyle(MaterialButton button, boolean selected, int activeBg, int activeText, int inactiveText) {
+        if (button == null) return;
+        button.setBackgroundTintList(ColorStateList.valueOf(selected ? activeBg : Color.TRANSPARENT));
+        button.setTextColor(selected ? activeText : inactiveText);
+        button.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        button.setElevation(selected ? 4f : 0f);
+    }
+
+    private int resolveThemeColor(int attr) {
+        TypedValue typedValue = new TypedValue();
+        requireContext().getTheme().resolveAttribute(attr, typedValue, true);
+        return typedValue.data;
     }
 }

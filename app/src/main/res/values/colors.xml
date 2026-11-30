@@ -1,10 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="cobalt_blue">#2563EB</color>     <!-- Primary Action & Active Tab -->
-    <color name="emerald_green">#00A86B</color>   <!-- Report FAB / Positive -->
-    <color name="water_blue">#EBF3FE</color>      <!-- Card Surface / Background Tint -->
-    <color name="dark_slate">#1F2937</color>      <!-- High Contrast Text (NFR 2) -->
-    <color name="slate_gray">#64748B</color>      <!-- Subtitles & Inactive Icons -->
-    <color name="emergency_red">#DC2626</color>   <!-- Urgent SLA Countdown Alerts -->
+    <!-- Apple HIG-inspired Brand & Semantic Palette -->
+    <color name="cobalt_blue">#007AFF</color>          <!-- iOS System Blue -->
+    <color name="emerald_green">#10B981</color>        <!-- Refined Emerald -->
+    <color name="water_blue">#EFF6FF</color>           <!-- Soft Water Tint -->
+    <color name="dark_slate">#0F172A</color>           <!-- Deep High Contrast Ink -->
+    <color name="slate_gray">#64748B</color>           <!-- Secondary Label -->
+    <color name="emergency_red">#FF3B30</color>        <!-- iOS System Red -->
+    <color name="amber_warn">#F59E0B</color>
     <color name="pure_white">#FFFFFF</color>
+
+    <!-- Apple System Surfaces (Light) -->
+    <color name="ios_bg_light">#F2F5F9</color>
+    <color name="ios_surface_light">#FFFFFF</color>
+    <color name="ios_surface_variant_light">#E5EAEF</color>
+    <color name="ios_outline_light">#DCE3EC</color>
+    <color name="ios_field_bg_light">#F3F6FA</color>
+
+    <!-- Apple System Surfaces (Dark) -->
+    <color name="ios_bg_dark">#06090F</color>
+    <color name="ios_surface_dark">#161B24</color>
+    <color name="ios_surface_variant_dark">#232A36</color>
+    <color name="ios_outline_dark">#2E3746</color>
+    <color name="ios_field_bg_dark">#1F2633</color>
+
+    <!-- Liquid Glass Semantic Tokens (Light default; overridden in values-night) -->
+    <color name="glass_card_fill">#F5FFFFFF</color>
+    <color name="glass_card_stroke">#E2E8F0</color>
+    <color name="glass_dock_fill">#F5FFFFFF</color>
+    <color name="glass_dock_stroke">#D6E2F0</color>
+    <color name="glass_pill_fill">#EBFFFFFF</color>
+    <color name="glass_pill_stroke">#CCFFFFFF</color>
+    <color name="glass_track_fill">#180F172A</color>
+    <color name="ambient_top">#DCEEFF</color>
+    <color name="ambient_mid">#ECFBF5</color>
+    <color name="ambient_bottom">#F2F5F9</color>
+
+    <!-- Semantic Status Pills (Light) -->
+    <color name="pill_red_bg">#1FFF3B30</color>
+    <color name="pill_red_text">#D92D20</color>
+    <color name="pill_amber_bg">#24F59E0B</color>
+    <color name="pill_amber_text">#B45309</color>
+    <color name="pill_emerald_bg">#1F10B981</color>
+    <color name="pill_blue_bg">#1A007AFF</color>
 </resources>

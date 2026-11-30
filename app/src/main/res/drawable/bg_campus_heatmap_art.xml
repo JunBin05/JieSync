@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="190dp"
+    android:viewportWidth="360"
+    android:viewportHeight="190">
+    <!-- Base Map Terrain -->
+    <path android:fillColor="#E9F1FA" android:pathData="M0,0h360v190h-360z" />
+    <!-- Campus Lake / Tasik Varsiti -->
+    <path android:fillColor="#BFDBFE" android:pathData="M210,120 C235,105 275,112 295,132 C312,148 300,175 265,176 C230,177 195,155 210,120 Z" />
+    <!-- Campus Greenery Zones -->
+    <path android:fillColor="#D1FAE5" android:pathData="M10,15 C55,5 95,28 85,68 C78,96 35,98 15,72 Z" />
+    <path android:fillColor="#D1FAE5" android:pathData="M260,12 C300,5 348,22 350,62 C352,88 308,92 278,74 Z" />
+    <!-- Architectural Campus Roads -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:pathData="M0,108 Q110,96 205,74 T360,55" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:pathData="M95,0 Q118,88 148,190" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:pathData="M180,0 L215,190" />
+    <path android:strokeColor="#DCE7F3" android:strokeWidth="2" android:pathData="M0,145 Q130,132 230,115" />
+    <!-- Building Footprints (KK10, KK12, FSKTM) -->
+    <path android:fillColor="#CBD5E1" android:pathData="M62,58 h34 v22 h-34 z" />
+    <path android:fillColor="#CBD5E1" android:pathData="M150,36 h44 v26 h-44 z" />
+    <path android:fillColor="#CBD5E1" android:pathData="M236,48 h38 v24 h-38 z" />
+    <path android:fillColor="#CBD5E1" android:pathData="M88,124 h42 v24 h-42 z" />
+    <!-- Operational Emerald Heatmap Halo + Pin (KK10) -->
+    <path android:fillColor="#3310B981" android:pathData="M172,49 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0" />
+    <path android:fillColor="#10B981" android:pathData="M172,49 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M172,49 m-2.8,0 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0" />
+    <!-- Operational Emerald Halo + Pin (FSKTM) -->
+    <path android:fillColor="#3310B981" android:pathData="M108,134 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0" />
+    <path android:fillColor="#10B981" android:pathData="M108,134 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M108,134 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <!-- Amber Minor Leak Halo + Pin (KK12) -->
+    <path android:fillColor="#44F59E0B" android:pathData="M256,60 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0" />
+    <path android:fillColor="#F59E0B" android:pathData="M256,60 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M256,60 m-2.8,0 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0" />
+    <!-- Urgent Red Active Leak Halo + Pin (KK10 Block B) -->
+    <path android:fillColor="#40FF3B30" android:pathData="M78,68 m-24,0 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <path android:fillColor="#FF3B30" android:pathData="M78,68 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M78,68 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

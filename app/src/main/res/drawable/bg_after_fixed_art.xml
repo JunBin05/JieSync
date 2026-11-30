@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="140dp"
+    android:viewportWidth="180"
+    android:viewportHeight="140">
+    <path android:fillColor="#0F2922" android:pathData="M0,0h180v140h-180z" />
+    <path android:fillColor="#164237" android:pathData="M90,70 m-55,0 a55,55 0 1,0 110,0 a55,55 0 1,0 -110,0" />
+    <!-- Clean Repaired Checkmark Circle -->
+    <path android:fillColor="#10B981" android:pathData="M90,40 A28,28 0 1,0 90,96 A28,28 0 1,0 90,40 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M78,68 L86,76 L103,59" />
+</vector>

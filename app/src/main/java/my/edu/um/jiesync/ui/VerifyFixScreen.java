@@ -5,7 +5,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -22,9 +21,12 @@ public class VerifyFixScreen extends Fragment {
         Button btnConfirm = view.findViewById(R.id.btn_confirm_fixed);
         Button btnStillBroken = view.findViewById(R.id.btn_still_broken);
 
+        UiMotion.attachSpringPress(btnConfirm, btnStillBroken);
+        UiMotion.playSubtleEntrance(view.findViewById(R.id.verify_content_root));
+
         if (btnConfirm != null) {
             btnConfirm.setOnClickListener(v -> {
-                Toast.makeText(requireContext(), "Fix Confirmed! +5 XP awarded.", Toast.LENGTH_SHORT).show();
+                GlassBanner.show(getActivity(), "Fix Confirmed • +5 XP awarded");
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).loadFragment(new ProfileLeaderboardScreen());
                 }
@@ -33,7 +35,7 @@ public class VerifyFixScreen extends Fragment {
 
         if (btnStillBroken != null) {
             btnStillBroken.setOnClickListener(v -> {
-                Toast.makeText(requireContext(), "Reported still broken. Ticket re-opened.", Toast.LENGTH_SHORT).show();
+                GlassBanner.show(getActivity(), "Ticket re-opened for urgent follow-up");
                 getParentFragmentManager().popBackStack();
             });
         }

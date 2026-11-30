@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="140dp"
+    android:viewportWidth="180"
+    android:viewportHeight="140">
+    <path android:fillColor="#2A1D23" android:pathData="M0,0h180v140h-180z" />
+    <path android:fillColor="#42242B" android:pathData="M90,70 m-55,0 a55,55 0 1,0 110,0 a55,55 0 1,0 -110,0" />
+    <!-- Water Leak Droplet + Alert Visual -->
+    <path android:fillColor="#FF6961" android:pathData="M90,34 C90,34 68,60 68,75 C68,87.15 77.85,97 90,97 C102.15,97 112,87.15 112,75 C112,60 90,34 90,34 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M88,61 h4 v16 h-4 z M88,82 h4 v4 h-4 z" />
+</vector>

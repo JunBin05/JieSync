@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Liquid Glass Semantic Tokens (Dark Mode OLED) -->
+    <color name="glass_card_fill">#D9161B24</color>
+    <color name="glass_card_stroke">#2EFFFFFF</color>
+    <color name="glass_dock_fill">#E6181E29</color>
+    <color name="glass_dock_stroke">#33FFFFFF</color>
+    <color name="glass_pill_fill">#B31C2330</color>
+    <color name="glass_pill_stroke">#33FFFFFF</color>
+    <color name="glass_track_fill">#24FFFFFF</color>
+    <color name="ambient_top">#0D213B</color>
+    <color name="ambient_mid">#0A1F21</color>
+    <color name="ambient_bottom">#06090F</color>
+
+    <!-- Semantic Status Pills (Dark) -->
+    <color name="pill_red_bg">#33FF453A</color>
+    <color name="pill_red_text">#FF6961</color>
+    <color name="pill_amber_bg">#33FFD60A</color>
+    <color name="pill_amber_text">#FBBF24</color>
+    <color name="pill_emerald_bg">#2E34D399</color>
+    <color name="pill_blue_bg">#2E0A84FF</color>
+</resources>

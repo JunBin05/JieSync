@@ -5,7 +5,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -21,28 +20,45 @@ public class OperationsQueueScreen extends Fragment {
 
         Button btnAccept = view.findViewById(R.id.btn_accept_dispatch);
         Button btnViewDetails = view.findViewById(R.id.btn_view_details);
+        View btnSort = view.findViewById(R.id.btn_sort_urgent);
+        View tabMap = view.findViewById(R.id.tab_ops_map);
         View tabStaffShift = view.findViewById(R.id.tab_ops_shift);
 
+        UiMotion.attachSpringPress(btnAccept, btnViewDetails, btnSort, tabMap, tabStaffShift);
+        UiMotion.playSubtleEntrance(view.findViewById(R.id.ops_content_root));
+
         // Accept & Dispatch -> simulates assigning technician
-        // TODO (Member 5): Update Firestore status to 'IN_PROGRESS'
         if (btnAccept != null) {
-            btnAccept.setOnClickListener(v -> Toast.makeText(
-                    requireContext(),
-                    "Dispatch Accepted. Technician assigned to KK10 Block B.",
-                    Toast.LENGTH_SHORT
-            ).show());
+            btnAccept.setOnClickListener(v -> GlassBanner.show(
+                    getActivity(),
+                    "Dispatched • Technician assigned to KK10 Block B"
+            ));
         }
 
-        // View Details -> shows ticket metadata dialog/toast
+        // View Details -> shows ticket metadata
         if (btnViewDetails != null) {
-            btnViewDetails.setOnClickListener(v -> Toast.makeText(
-                    requireContext(),
-                    "Ticket #JS-1042: Urgent overflow reported at KK10.",
-                    Toast.LENGTH_SHORT
-            ).show());
+            btnViewDetails.setOnClickListener(v -> GlassBanner.show(
+                    getActivity(),
+                    "Ticket #JS-1042 • Urgent overflow at KK10 Block B"
+            ));
         }
 
-        // Tapping Staff Shift lets the contractor sign out back to login
+        if (btnSort != null) {
+            btnSort.setOnClickListener(v -> GlassBanner.show(
+                    getActivity(),
+                    "Sorted by AI severity & shortest SLA"
+            ));
+        }
+
+        if (tabMap != null) {
+            tabMap.setOnClickListener(v -> {
+                if (getActivity() instanceof MainActivity) {
+                    ((MainActivity) getActivity()).loadFragment(new HeatmapScreen());
+                }
+            });
+        }
+
+        // Tapping Staff Shift / Sign Out cleanly returns to Login (MainActivity keeps student dock hidden)
         if (tabStaffShift != null) {
             tabStaffShift.setOnClickListener(v -> {
                 if (getActivity() instanceof MainActivity) {
@@ -52,29 +68,5 @@ public class OperationsQueueScreen extends Fragment {
         }
 
         return view;
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        // Hide standard student bottom nav on staff screen
-        if (getActivity() != null) {
-            View bottomNav = getActivity().findViewById(R.id.bottom_navigation);
-            if (bottomNav != null) {
-                bottomNav.setVisibility(View.GONE);
-            }
-        }
-    }
-
-    @Override
-    public void onStop() {
-        super.onStop();
-        // Restore student bottom nav when leaving staff screen
-        if (getActivity() != null) {
-            View bottomNav = getActivity().findViewById(R.id.bottom_navigation);
-            if (bottomNav != null) {
-                bottomNav.setVisibility(View.VISIBLE);
-            }
-        }
     }
 }

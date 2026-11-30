@@ -4,25 +4,27 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
+    android:background="@drawable/bg_ambient_canvas"
     android:fillViewport="true">
 
     <LinearLayout
+        android:id="@+id/verify_content_root"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="20dp"
         android:paddingTop="20dp"
-        android:paddingBottom="28dp">
+        android:paddingBottom="108dp">
 
         <!-- Header -->
         <TextView
             android:id="@+id/tv_header_verify"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:letterSpacing="-0.025"
             android:text="Verify Facility Fix"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="22sp"
+            android:textSize="28sp"
             android:textStyle="bold" />
 
         <TextView
@@ -30,27 +32,27 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Community validation: 2-of-3 consensus required"
+            android:text="Community validation • 2-of-3 consensus required"
             android:textColor="?android:attr/textColorSecondary"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
 
-        <!-- Incident Metadata Card -->
+        <!-- Incident Metadata Card (Liquid Glass) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_incident_meta"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:cardBackgroundColor="?attr/colorSurface"
-            app:strokeColor="?attr/colorOutlineVariant"
+            app:cardBackgroundColor="@color/glass_card_fill"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="4dp"
+            app:strokeColor="@color/glass_card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <RelativeLayout
                     android:layout_width="match_parent"
@@ -59,9 +61,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="RESOLVED BY CONTRACTOR"
+                        android:text="Resolved by Contractor"
                         android:textColor="@color/emerald_green"
-                        android:textSize="10sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -99,28 +101,28 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="20dp"
             android:text="Repair Proof Comparison"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="140dp"
-            android:layout_marginTop="8dp"
+            android:layout_height="152dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <!-- Before Incident Frame -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
                 android:layout_marginEnd="6dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="0dp"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                app:strokeColor="?attr/colorOutline"
+                android:layout_weight="1"
+                app:cardBackgroundColor="@color/glass_card_fill"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="4dp"
+                app:strokeColor="@color/glass_card_stroke"
                 app:strokeWidth="1dp">
 
                 <RelativeLayout
@@ -131,22 +133,31 @@
                         android:id="@+id/iv_before_photo"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
+                        android:contentDescription="Incident Fault Before Image"
                         android:scaleType="centerCrop"
-                        android:src="@drawable/ic_launcher_background"
-                        android:contentDescription="Incident Fault Before Image" />
+                        android:src="@drawable/bg_before_leak_art" />
 
-                    <TextView
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_margin="8dp"
                         android:layout_alignParentBottom="true"
-                        android:background="#991F2937"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="2dp"
-                        android:text="BEFORE"
-                        android:textColor="@color/pure_white"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:layout_margin="10dp"
+                        app:cardBackgroundColor="#B80F172A"
+                        app:cardCornerRadius="10dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="#33FFFFFF"
+                        app:strokeWidth="1dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
+                            android:text="Before"
+                            android:textColor="@color/pure_white"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </com.google.android.material.card.MaterialCardView>
                 </RelativeLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -154,12 +165,12 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
                 android:layout_marginStart="6dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="0dp"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                app:strokeColor="?attr/colorOutline"
+                android:layout_weight="1"
+                app:cardBackgroundColor="@color/glass_card_fill"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="4dp"
+                app:strokeColor="@color/glass_card_stroke"
                 app:strokeWidth="1dp">
 
                 <RelativeLayout
@@ -170,22 +181,31 @@
                         android:id="@+id/iv_after_photo"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
+                        android:contentDescription="Contractor Resolution After Image"
                         android:scaleType="centerCrop"
-                        android:src="@drawable/ic_launcher_background"
-                        android:contentDescription="Contractor Resolution After Image" />
+                        android:src="@drawable/bg_after_fixed_art" />
 
-                    <TextView
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_margin="8dp"
                         android:layout_alignParentBottom="true"
-                        android:background="#9900A86B"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="2dp"
-                        android:text="AFTER FIX"
-                        android:textColor="@color/pure_white"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:layout_margin="10dp"
+                        app:cardBackgroundColor="#CC10B981"
+                        app:cardCornerRadius="10dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="#44FFFFFF"
+                        app:strokeWidth="1dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
+                            android:text="After Fix"
+                            android:textColor="@color/pure_white"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </com.google.android.material.card.MaterialCardView>
                 </RelativeLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
@@ -196,17 +216,17 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:cardBackgroundColor="?attr/colorSurface"
-            app:strokeColor="?attr/colorOutlineVariant"
+            app:cardBackgroundColor="@color/glass_card_fill"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="4dp"
+            app:strokeColor="@color/glass_card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <RelativeLayout
                     android:layout_width="match_parent"
@@ -217,7 +237,7 @@
                         android:layout_height="wrap_content"
                         android:text="Consensus Progress"
                         android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="13sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -227,70 +247,73 @@
                         android:layout_alignParentEnd="true"
                         android:text="1 / 2 Verified"
                         android:textColor="?attr/colorPrimary"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
                 </RelativeLayout>
 
-                <!-- 2-of-3 Consensus Progress Bar -->
+                <!-- Sleek iOS Gradient Progress Bar -->
                 <ProgressBar
                     android:id="@+id/progress_consensus"
                     style="@android:style/Widget.ProgressBar.Horizontal"
                     android:layout_width="match_parent"
-                    android:layout_height="8dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginTop="12dp"
                     android:max="2"
                     android:progress="1"
-                    android:progressTint="@color/emerald_green" />
+                    android:progressDrawable="@drawable/bg_ios_progress" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:text="1 more student verification required to close ticket"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="11sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Verification Action Buttons -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="54dp"
             android:layout_marginTop="24dp"
             android:orientation="horizontal">
 
             <!-- Reject / Still Broken -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_still_broken"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
                 android:layout_marginEnd="6dp"
-                android:backgroundTint="?attr/colorSurface"
+                android:layout_weight="1"
+                android:backgroundTint="@color/pill_red_bg"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:text="Still Broken"
                 android:textAllCaps="false"
-                android:textColor="@color/emergency_red"
+                android:textColor="@color/pill_red_text"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/emergency_red" />
+                app:cornerRadius="16dp" />
 
             <!-- Confirm / Verified -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_confirm_fixed"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
                 android:layout_marginStart="6dp"
+                android:layout_weight="1.15"
                 android:backgroundTint="@color/emerald_green"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:text="Confirm Fixed (+5 XP)"
                 android:textAllCaps="false"
                 android:textColor="@color/pure_white"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:elevation="0dp" />
+                app:cornerRadius="16dp"
+                app:elevation="2dp" />
         </LinearLayout>
 
     </LinearLayout>
