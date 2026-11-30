@@ -58,11 +58,12 @@ public class OperationsQueueScreen extends Fragment {
             });
         }
 
-        // Tapping Staff Shift / Sign Out cleanly returns to Login (MainActivity keeps student dock hidden)
+        // Tapping Staff Shift / Sign Out signs out of Firebase Auth and returns to Login
         if (tabStaffShift != null) {
             tabStaffShift.setOnClickListener(v -> {
+                GlassBanner.show(getActivity(), "Signed out • Shift ended");
                 if (getActivity() instanceof MainActivity) {
-                    ((MainActivity) getActivity()).loadFragment(new LoginScreen(), false);
+                    LoginScreen.logout((MainActivity) getActivity());
                 }
             });
         }

@@ -142,12 +142,12 @@ public class ProfileLeaderboardScreen extends Fragment {
         UiMotion.attachSpringPress(btnSignOut, tabActivity, tabLeaderboard);
         UiMotion.playSubtleEntrance(view.findViewById(R.id.profile_content_root));
 
-        // Top-right Sign Out
+        // Top-right Sign Out (signs out of Firebase Auth & clears JieSyncSession)
         if (btnSignOut != null) {
             btnSignOut.setOnClickListener(v -> {
                 GlassBanner.show(getActivity(), "Signed out • See you soon");
                 if (getActivity() instanceof MainActivity) {
-                    ((MainActivity) getActivity()).loadFragment(new LoginScreen(), false);
+                    LoginScreen.logout((MainActivity) getActivity());
                 }
             });
         }
