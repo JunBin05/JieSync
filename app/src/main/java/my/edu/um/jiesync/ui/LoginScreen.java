@@ -18,15 +18,22 @@ import android.text.style.StyleSpan;
 import android.transition.TransitionManager;
 import android.util.Patterns;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 
@@ -63,16 +70,60 @@ public class LoginScreen extends Fragment {
     public static final String KEY_EMAIL = "email";
     public static final String KEY_FULL_NAME = "fullName";
     public static final String KEY_ROLE = "role";
+    public static final String KEY_FACULTY = "faculty";
+    public static final String KEY_RESIDENTIAL_COLLEGE = "residentialCollege";
     public static final String KEY_DEFAULT_ZONE = "defaultZone";
     public static final String KEY_WATER_SAVED = "waterSavedLiters";
     public static final String KEY_REPORTS_COUNT = "reportsCount";
     public static final String KEY_VERIFICATIONS_COUNT = "verificationsCount";
+
+    public static final String COLLEGE_OFF_CAMPUS = "OFF_CAMPUS";
+
+    private static final String[][] UM_FACULTIES = {
+            {"FSKTM", "FSKTM — Computer Science & IT"},
+            {"ENG", "Faculty of Engineering"},
+            {"SCIENCE", "Faculty of Science"},
+            {"FPE", "Faculty of Business & Economics"},
+            {"MED", "Faculty of Medicine"},
+            {"LAW", "Faculty of Law"},
+            {"FASS", "Faculty of Arts & Social Sciences"},
+            {"EDU", "Faculty of Education"},
+            {"FBE", "Faculty of Built Environment"},
+            {"PHARM", "Faculty of Pharmacy"},
+            {"DENT", "Faculty of Dentistry"},
+            {"FLL", "Faculty of Languages & Linguistics"},
+            {"FCA", "Faculty of Creative Arts"},
+            {"API", "Academy of Islamic Studies"},
+            {"APM", "Academy of Malay Studies"},
+            {"IAS", "Institute for Advanced Studies (IAS)"}
+    };
+
+    private static final String[][] UM_COLLEGES = {
+            {COLLEGE_OFF_CAMPUS, "Off-Campus / Non-Resident (Renting Outside)"},
+            {"KK1", "KK1 — Tuanku Abdul Rahman"},
+            {"KK2", "KK2 — Tuanku Bahiyah"},
+            {"KK3", "KK3 — Tuanku Kurshiah"},
+            {"KK4", "KK4 — Bestari"},
+            {"KK5", "KK5 — Dayasari"},
+            {"KK6", "KK6 — Ibnu Sina"},
+            {"KK7", "KK7 — Za'ba"},
+            {"KK8", "KK8 — Kinabalu"},
+            {"KK9", "KK9 — Tun Syed Zahiruddin"},
+            {"KK10", "KK10 — Tun Ahmad Zaidi"},
+            {"KK11", "KK11 — Ungku Aziz"},
+            {"KK12", "KK12 — Raja Dr. Nazrin Shah"},
+            {"KK13", "KK13 — Kolej Kediaman Ketiga Belas"},
+            {"IH", "International House (IH)"}
+    };
 
     private static final boolean STRICT_UM_DOMAIN_ONLY = true;
 
     private enum ToggleGroup { COMMUNITY, OPERATIONS }
     private ToggleGroup selectedGroup = ToggleGroup.COMMUNITY;
     private boolean isRegisterMode = false;
+
+    private String selectedFacultyCode = "";
+    private String selectedCollegeCode = "";
 
     private FirebaseAuth mAuth;
     private FirebaseFirestore db;
@@ -84,10 +135,12 @@ public class LoginScreen extends Fragment {
     private MaterialButton btnRoleOperations;
     private MaterialButton btnLogin;
     private TextInputLayout tilFullName;
+    private TextInputLayout tilFaculty;
     private TextInputLayout tilDefaultZone;
     private TextInputLayout tilEmail;
     private TextInputLayout tilPassword;
     private TextInputEditText etFullName;
+    private TextInputEditText etFaculty;
     private TextInputEditText etDefaultZone;
     private TextInputEditText etEmail;
     private TextInputEditText etPassword;
@@ -129,10 +182,12 @@ public class LoginScreen extends Fragment {
         btnRoleOperations = view.findViewById(R.id.btn_role_operations);
         btnLogin = view.findViewById(R.id.btn_login);
         tilFullName = view.findViewById(R.id.til_full_name);
+        tilFaculty = view.findViewById(R.id.til_faculty);
         tilDefaultZone = view.findViewById(R.id.til_default_zone);
         tilEmail = view.findViewById(R.id.til_email);
         tilPassword = view.findViewById(R.id.til_password);
         etFullName = view.findViewById(R.id.et_full_name);
+        etFaculty = view.findViewById(R.id.et_faculty);
         etDefaultZone = view.findViewById(R.id.et_default_zone);
         etEmail = view.findViewById(R.id.et_email);
         etPassword = view.findViewById(R.id.et_password);
@@ -154,7 +209,36 @@ public class LoginScreen extends Fragment {
         if (etEmail != null) etEmail.addTextChangedListener(clearOnType);
         if (etPassword != null) etPassword.addTextChangedListener(clearOnType);
         if (etFullName != null) etFullName.addTextChangedListener(clearOnType);
-        if (etDefaultZone != null) etDefaultZone.addTextChangedListener(clearOnType);
+
+        View.OnClickListener openFacultyPicker = v -> showOptionPicker(
+                "Select UM Faculty / Academy",
+                "Required — links your reports to your faculty's restroom health & leaderboard.",
+                UM_FACULTIES,
+                selectedFacultyCode,
+                (code, label) -> {
+                    selectedFacultyCode = code;
+                    if (etFaculty != null) etFaculty.setText(label);
+                    if (tilFaculty != null) tilFaculty.setError(null);
+                    hideInlineError();
+                }
+        );
+        if (etFaculty != null) etFaculty.setOnClickListener(openFacultyPicker);
+        if (tilFaculty != null) tilFaculty.setEndIconOnClickListener(openFacultyPicker);
+
+        View.OnClickListener openCollegePicker = v -> showOptionPicker(
+                "Select Living College / Accommodation",
+                "Renting outside campus? Pick Off-Campus — your XP still counts for Faculty & Overall.",
+                UM_COLLEGES,
+                selectedCollegeCode,
+                (code, label) -> {
+                    selectedCollegeCode = code;
+                    if (etDefaultZone != null) etDefaultZone.setText(label);
+                    if (tilDefaultZone != null) tilDefaultZone.setError(null);
+                    hideInlineError();
+                }
+        );
+        if (etDefaultZone != null) etDefaultZone.setOnClickListener(openCollegePicker);
+        if (tilDefaultZone != null) tilDefaultZone.setEndIconOnClickListener(openCollegePicker);
 
         if (btnRoleCommunity != null) {
             btnRoleCommunity.setOnClickListener(v -> {
@@ -209,6 +293,7 @@ public class LoginScreen extends Fragment {
         }
 
         if (tilFullName != null) tilFullName.setVisibility(register ? View.VISIBLE : View.GONE);
+        if (tilFaculty != null) tilFaculty.setVisibility(register ? View.VISIBLE : View.GONE);
         if (tilDefaultZone != null) tilDefaultZone.setVisibility(register ? View.VISIBLE : View.GONE);
         if (tvForgotPassword != null) tvForgotPassword.setVisibility(register ? View.GONE : View.VISIBLE);
         if (btnLogin != null) {
@@ -246,28 +331,43 @@ public class LoginScreen extends Fragment {
     private void handleRegistration() {
         clearErrors();
         String fullName = getTrimmedText(etFullName);
-        String defaultZone = getTrimmedText(etDefaultZone).toUpperCase(Locale.ROOT);
         String email = getTrimmedText(etEmail).toLowerCase(Locale.ROOT);
         String password = getTrimmedText(etPassword);
 
+        boolean valid = true;
         if (TextUtils.isEmpty(fullName)) {
             if (tilFullName != null) tilFullName.setError("Full name is required");
+            valid = false;
+        }
+        if (TextUtils.isEmpty(selectedFacultyCode)) {
+            if (tilFaculty != null) tilFaculty.setError("Please select your UM faculty");
+            valid = false;
+        }
+        if (TextUtils.isEmpty(selectedCollegeCode)) {
+            if (tilDefaultZone != null) tilDefaultZone.setError("Please select your living college or Off-Campus");
+            valid = false;
+        }
+        if (!validateCredentials(email, password)) {
+            valid = false;
+        }
+        if (!valid) {
+            showInlineError("Please complete all required fields above.");
             return;
         }
-        if (TextUtils.isEmpty(defaultZone)) {
-            defaultZone = "KK10";
-        }
-        if (!validateCredentials(email, password)) return;
 
         if (STRICT_UM_DOMAIN_ONLY
                 && !email.endsWith("@siswa.um.edu.my")
                 && !email.endsWith("@um.edu.my")) {
             if (tilEmail != null) tilEmail.setError("Use your @siswa.um.edu.my or @um.edu.my email");
+            showInlineError("Registration requires a valid @siswa.um.edu.my or @um.edu.my email.");
             return;
         }
 
         final String assignedRole = ROLE_STUDENT;
-        final String finalZone = defaultZone;
+        final String finalFaculty = selectedFacultyCode;
+        final String finalCollege = selectedCollegeCode;
+        // Off-Campus students default to their Faculty as primary campus zone for heatmap/reporting
+        final String finalDefaultZone = COLLEGE_OFF_CAMPUS.equals(finalCollege) ? finalFaculty : finalCollege;
 
         setLoading(true);
         mAuth.createUserWithEmailAndPassword(email, password)
@@ -286,7 +386,9 @@ public class LoginScreen extends Fragment {
                     userDoc.put(KEY_EMAIL, email);
                     userDoc.put(KEY_FULL_NAME, fullName);
                     userDoc.put(KEY_ROLE, assignedRole);
-                    userDoc.put(KEY_DEFAULT_ZONE, finalZone);
+                    userDoc.put(KEY_FACULTY, finalFaculty);
+                    userDoc.put(KEY_RESIDENTIAL_COLLEGE, finalCollege);
+                    userDoc.put(KEY_DEFAULT_ZONE, finalDefaultZone);
                     userDoc.put(KEY_WATER_SAVED, 0.0);
                     userDoc.put(KEY_REPORTS_COUNT, 0);
                     userDoc.put(KEY_VERIFICATIONS_COUNT, 0);
@@ -296,7 +398,7 @@ public class LoginScreen extends Fragment {
                             .set(userDoc)
                             .addOnSuccessListener(unused -> {
                                 if (!isAdded()) return;
-                                saveSessionToPrefs(uid, email, fullName, assignedRole, finalZone, 0.0, 0, 0);
+                                saveSessionToPrefs(uid, email, fullName, assignedRole, finalFaculty, finalCollege, finalDefaultZone, 0.0, 0, 0);
                                 setLoading(false);
                                 routeByRole(assignedRole);
                             })
@@ -345,6 +447,8 @@ public class LoginScreen extends Fragment {
                         String fullName = getStringOrDefault(snapshot, KEY_FULL_NAME, "UM User");
                         String role = getStringOrDefault(snapshot, KEY_ROLE, ROLE_STUDENT).toUpperCase(Locale.ROOT);
                         String defaultZone = getStringOrDefault(snapshot, KEY_DEFAULT_ZONE, "KK10");
+                        String faculty = getStringOrDefault(snapshot, KEY_FACULTY, "");
+                        String residentialCollege = getStringOrDefault(snapshot, KEY_RESIDENTIAL_COLLEGE, defaultZone);
 
                         double waterSaved = snapshot.getDouble(KEY_WATER_SAVED) != null ? snapshot.getDouble(KEY_WATER_SAVED) : 0.0;
                         Long reportsLong = snapshot.getLong(KEY_REPORTS_COUNT);
@@ -358,7 +462,7 @@ public class LoginScreen extends Fragment {
                             return;
                         }
 
-                        saveSessionToPrefs(uid, email, fullName, role, defaultZone, waterSaved, reportsCount, verificationsCount);
+                        saveSessionToPrefs(uid, email, fullName, role, faculty, residentialCollege, defaultZone, waterSaved, reportsCount, verificationsCount);
                         routeByRole(role);
                     } else {
                         String inferredRole = (fallbackEmail != null && fallbackEmail.endsWith("@um.edu.my"))
@@ -368,7 +472,7 @@ public class LoginScreen extends Fragment {
                             mAuth.signOut();
                             return;
                         }
-                        saveSessionToPrefs(uid, fallbackEmail != null ? fallbackEmail : "", "UM User", inferredRole, "KK10", 0.0, 0, 0);
+                        saveSessionToPrefs(uid, fallbackEmail != null ? fallbackEmail : "", "UM User", inferredRole, "", COLLEGE_OFF_CAMPUS, "FSKTM", 0.0, 0, 0);
                         routeByRole(inferredRole);
                     }
                 })
@@ -417,7 +521,8 @@ public class LoginScreen extends Fragment {
     }
 
     private void saveSessionToPrefs(String uid, String email, String fullName, String role,
-                                    String defaultZone, double waterSaved, int reportsCount, int verificationsCount) {
+                                    String faculty, String residentialCollege, String defaultZone,
+                                    double waterSaved, int reportsCount, int verificationsCount) {
         if (!isAdded()) return;
         SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit()
@@ -425,6 +530,8 @@ public class LoginScreen extends Fragment {
                 .putString(KEY_EMAIL, email)
                 .putString(KEY_FULL_NAME, fullName)
                 .putString(KEY_ROLE, role)
+                .putString(KEY_FACULTY, faculty)
+                .putString(KEY_RESIDENTIAL_COLLEGE, residentialCollege)
                 .putString(KEY_DEFAULT_ZONE, defaultZone)
                 .putFloat(KEY_WATER_SAVED, (float) waterSaved)
                 .putInt(KEY_REPORTS_COUNT, reportsCount)
@@ -438,6 +545,14 @@ public class LoginScreen extends Fragment {
 
     public static String getCurrentUserRole(Context context) {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ROLE, ROLE_STUDENT);
+    }
+
+    public static String getCurrentUserFaculty(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_FACULTY, "");
+    }
+
+    public static String getCurrentUserCollege(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_RESIDENTIAL_COLLEGE, COLLEGE_OFF_CAMPUS);
     }
 
     public static void logout(MainActivity activity) {
@@ -459,10 +574,181 @@ public class LoginScreen extends Fragment {
 
     private void clearErrors() {
         if (tilFullName != null) tilFullName.setError(null);
+        if (tilFaculty != null) tilFaculty.setError(null);
         if (tilDefaultZone != null) tilDefaultZone.setError(null);
         if (tilEmail != null) tilEmail.setError(null);
         if (tilPassword != null) tilPassword.setError(null);
         hideInlineError();
+    }
+
+    private interface OnOptionSelected {
+        void onSelected(String code, String label);
+    }
+
+    private void showOptionPicker(String title, String subtitle, String[][] options,
+                                  String currentCode, OnOptionSelected callback) {
+        if (!isAdded() || getActivity() == null) return;
+
+        // Dismiss soft keyboard so it never obscures the floating sheet
+        View focused = getActivity().getCurrentFocus();
+        if (focused != null) {
+            InputMethodManager imm = (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+            }
+            focused.clearFocus();
+        }
+
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_login_picker";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(tag);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(24));
+
+        View scrim = new View(requireContext());
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
+        scrim.setAlpha(0f);
+        overlay.addView(scrim);
+
+        LinearLayout sheet = new LinearLayout(requireContext());
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(12), dp(48), dp(12), dp(22));
+        sheet.setLayoutParams(sheetParams);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        sheet.setPadding(dp(20), dp(12), dp(20), dp(18));
+        sheet.setClickable(true);
+        sheet.setTranslationY(dp(320));
+        sheet.setAlpha(0f);
+
+        // Grab handle
+        View handle = new View(requireContext());
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(40), dp(4));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        handleParams.bottomMargin = dp(14);
+        handle.setLayoutParams(handleParams);
+        handle.setBackgroundColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        handle.setAlpha(0.35f);
+        sheet.addView(handle);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(title);
+        tvTitle.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        tvTitle.setTextSize(18f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText(subtitle);
+        tvSub.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, dp(4), 0, dp(12));
+        sheet.addView(tvSub);
+
+        ScrollView scrollView = new ScrollView(requireContext());
+        int maxListHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.48f);
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, maxListHeight);
+        scrollView.setLayoutParams(scrollParams);
+        scrollView.setVerticalScrollBarEnabled(true);
+
+        LinearLayout listContainer = new LinearLayout(requireContext());
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        scrollView.addView(listContainer);
+
+        Runnable dismiss = () -> {
+            scrim.animate().alpha(0f).setDuration(180).start();
+            sheet.animate().translationY(dp(280)).alpha(0f).setDuration(200)
+                    .withEndAction(() -> contentRoot.removeView(overlay))
+                    .start();
+        };
+
+        int primaryColor = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int selectedPillBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+
+        for (String[] opt : options) {
+            final String code = opt[0];
+            final String label = opt[1];
+            boolean isSelected = code.equals(currentCode);
+
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = dp(4);
+            row.setLayoutParams(rowParams);
+            row.setPadding(dp(14), dp(13), dp(14), dp(13));
+            row.setClickable(true);
+            row.setFocusable(true);
+            if (isSelected) {
+                row.setBackgroundColor(selectedPillBg);
+            }
+
+            TextView tvLabel = new TextView(requireContext());
+            tvLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tvLabel.setText(label);
+            tvLabel.setTextSize(14f);
+            tvLabel.setTextColor(isSelected ? primaryColor : textPrimary);
+            tvLabel.setTypeface(null, isSelected || COLLEGE_OFF_CAMPUS.equals(code) ? Typeface.BOLD : Typeface.NORMAL);
+            row.addView(tvLabel);
+
+            if (isSelected) {
+                TextView tvCheck = new TextView(requireContext());
+                tvCheck.setText("✓");
+                tvCheck.setTextColor(primaryColor);
+                tvCheck.setTextSize(15f);
+                tvCheck.setTypeface(null, Typeface.BOLD);
+                row.addView(tvCheck);
+            }
+
+            row.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                callback.onSelected(code, label);
+                dismiss.run();
+            });
+            listContainer.addView(row);
+        }
+
+        sheet.addView(scrollView);
+
+        MaterialButton btnCancel = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        cancelParams.topMargin = dp(10);
+        btnCancel.setLayoutParams(cancelParams);
+        btnCancel.setText("Cancel");
+        btnCancel.setAllCaps(false);
+        btnCancel.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        btnCancel.setBackgroundTintList(ColorStateList.valueOf(resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant)));
+        btnCancel.setCornerRadius(dp(14));
+        btnCancel.setOnClickListener(v -> dismiss.run());
+        sheet.addView(btnCancel);
+
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+
+        scrim.animate().alpha(1f).setDuration(200).start();
+        sheet.animate().translationY(0f).alpha(1f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void showInlineError(String message) {

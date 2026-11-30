@@ -165,7 +165,41 @@
                             android:textSize="14sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
-                    <!-- Default College / Faculty Input Field (Register Mode Only, FR1.3) -->
+                    <!-- Faculty / Academy Picker Field (Register Mode Only, Required) -->
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/til_faculty"
+                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:visibility="gone"
+                        app:boxBackgroundColor="?attr/colorSurface"
+                        app:boxCornerRadiusBottomEnd="14dp"
+                        app:boxCornerRadiusBottomStart="14dp"
+                        app:boxCornerRadiusTopEnd="14dp"
+                        app:boxCornerRadiusTopStart="14dp"
+                        app:boxStrokeColor="?attr/colorPrimary"
+                        app:boxStrokeWidth="1dp"
+                        app:boxStrokeWidthFocused="1.5dp"
+                        app:endIconDrawable="@drawable/ic_chevron_right"
+                        app:endIconMode="custom"
+                        app:endIconTint="?android:attr/textColorSecondary">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/et_faculty"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:cursorVisible="false"
+                            android:focusable="false"
+                            android:hint="@string/hint_faculty"
+                            android:inputType="none"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColorHint="?android:attr/textColorSecondary"
+                            android:textSize="14sp" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <!-- Living College / Off-Campus Picker Field (Register Mode Only, Required, FR1.3) -->
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/til_default_zone"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -180,14 +214,20 @@
                         app:boxCornerRadiusTopStart="14dp"
                         app:boxStrokeColor="?attr/colorPrimary"
                         app:boxStrokeWidth="1dp"
-                        app:boxStrokeWidthFocused="1.5dp">
+                        app:boxStrokeWidthFocused="1.5dp"
+                        app:endIconDrawable="@drawable/ic_chevron_right"
+                        app:endIconMode="custom"
+                        app:endIconTint="?android:attr/textColorSecondary">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/et_default_zone"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:cursorVisible="false"
+                            android:focusable="false"
                             android:hint="@string/hint_default_zone"
-                            android:inputType="textCapCharacters"
+                            android:inputType="none"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textColorHint="?android:attr/textColorSecondary"
                             android:textSize="14sp" />
