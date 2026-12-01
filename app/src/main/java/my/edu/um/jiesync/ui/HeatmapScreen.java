@@ -1,12 +1,17 @@
 package my.edu.um.jiesync.ui;
 
+import android.annotation.SuppressLint;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.format.DateUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -15,6 +20,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -29,6 +38,10 @@ import androidx.fragment.app.Fragment;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
@@ -47,6 +60,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
     private TextView tvMapStatusPill;
     private TextView tvFacilitiesCount;
     private EditText etSearch;
+    private WebView webviewUmMap;
     private FrameLayout mapPinsOverlay;
     private LinearLayout llFacilitiesContainer;
 
@@ -56,9 +70,16 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
     private String activeCategory = "ALL";
     private String searchQuery = "";
+    private boolean previewMapReady = false;
+    private boolean useVectorMapFallback = false;
 
-    // Normalized map coordinates [xFraction, yFraction] for UM zones on the 360x196 campus canvas
-    private static final Object[][] MAP_ZONES = {
+    // Reference to full-screen interactive map WebView when open
+    private WebView fullscreenWebView = null;
+    private String fullscreenCategory = "ALL";
+    private boolean fullscreenMapReady = false;
+
+    // Fallback normalized coordinates if offline Leaflet cannot load
+    private static final Object[][] FALLBACK_ZONES = {
             {"ENG", 0.21f, 0.36f},
             {"KK10", 0.48f, 0.27f},
             {"KK12", 0.74f, 0.31f},
@@ -67,6 +88,30 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             {"KK1", 0.80f, 0.66f}
     };
 
+    private class MapBridge {
+        @JavascriptInterface
+        public void onZoneClicked(String tag) {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (!isAdded()) return;
+                RestroomFacility target = findFacilityByTag(tag);
+                if (target != null) {
+                    showFacilityDetailSheet(target);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void onMapError(String reason) {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (!isAdded()) return;
+                useVectorMapFallback = true;
+                if (webviewUmMap != null) webviewUmMap.setVisibility(View.GONE);
+                if (mapPinsOverlay != null) mapPinsOverlay.setVisibility(View.VISIBLE);
+                renderFallbackPins(DataManager.getInstance().getFacilities("ALL", ""));
+            });
+        }
+    }
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -74,11 +119,13 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
         View ivNotifications = view.findViewById(R.id.iv_notifications);
         View ivAvatar = view.findViewById(R.id.iv_avatar);
+        View btnExpandMap = view.findViewById(R.id.btn_expand_map);
 
         tvStatusBadge = view.findViewById(R.id.tv_status_badge);
         tvMapStatusPill = view.findViewById(R.id.tv_map_status_pill);
         tvFacilitiesCount = view.findViewById(R.id.tv_facilities_count);
         etSearch = view.findViewById(R.id.et_search_facilities);
+        webviewUmMap = view.findViewById(R.id.webview_um_map);
         mapPinsOverlay = view.findViewById(R.id.map_pins_overlay);
         llFacilitiesContainer = view.findViewById(R.id.ll_facilities_container);
 
@@ -111,11 +158,17 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             });
         }
 
-        UiMotion.attachSpringPress(cardVerifyBanner, ivNotifications, ivAvatar);
+        setupPreviewMapWebView();
+
+        UiMotion.attachSpringPress(cardVerifyBanner, ivNotifications, ivAvatar, btnExpandMap);
         UiMotion.playSubtleEntrance(view.findViewById(R.id.heatmap_content_root));
 
+        if (btnExpandMap != null) {
+            btnExpandMap.setOnClickListener(v -> showFullScreenMap());
+        }
+
         if (cardVerifyBanner != null) {
-            cardVerifyBanner.setOnClickListener(v -> openNextPendingVerification());
+            cardVerifyBanner.setOnClickListener(v -> openPendingVerificationPicker());
         }
 
         if (ivAvatar != null) {
@@ -130,7 +183,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             ivNotifications.setOnClickListener(v -> {
                 List<Ticket> pending = DataManager.getInstance().getPendingVerificationTickets();
                 if (!pending.isEmpty()) {
-                    openNextPendingVerification();
+                    openPendingVerificationPicker();
                 } else {
                     GlassBanner.show(getActivity(), "All campus repairs are up to date");
                 }
@@ -143,15 +196,454 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         return view;
     }
 
-    private void openNextPendingVerification() {
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureMapWebView(WebView wv, boolean interactive, Runnable onReady) {
+        WebSettings settings = wv.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        wv.setBackgroundColor(Color.TRANSPARENT);
+        wv.addJavascriptInterface(new MapBridge(), "JieSyncMap");
+        wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (isAdded() && onReady != null) {
+                    onReady.run();
+                }
+            }
+        });
+        wv.loadUrl("file:///android_asset/um_map.html");
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupPreviewMapWebView() {
+        if (webviewUmMap == null) return;
+        previewMapReady = false;
+        configureMapWebView(webviewUmMap, false, () -> {
+            previewMapReady = true;
+            pushZonesToWebView(webviewUmMap, "ALL", false);
+        });
+        // Prevent NestedScrollView from stealing drags, and let tapping non-marker area expand map cleanly
+        webviewUmMap.setOnClickListener(v -> showFullScreenMap());
+    }
+
+    private void pushZonesToWebView(@Nullable WebView target, String category, boolean interactive) {
+        if (target == null || !isAdded()) return;
+        List<RestroomFacility> list = DataManager.getInstance().getFacilities(category, "");
+        JSONArray arr = new JSONArray();
+        for (RestroomFacility f : list) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("tag", f.getLocationTag());
+                obj.put("lat", f.getLatitude());
+                obj.put("lng", f.getLongitude());
+                obj.put("status", f.getStatus());
+                obj.put("activeCount", f.getReportCount());
+                arr.put(obj);
+            } catch (Exception ignored) {
+            }
+        }
+        String jsonLiteral = JSONObject.quote(arr.toString());
+        boolean isDark = isNightMode();
+        String js = "if (window.updateZones) window.updateZones(" + jsonLiteral + ", " + interactive + ", " + isDark + ");";
+        target.evaluateJavascript(js, null);
+    }
+
+    private boolean isNightMode() {
+        if (!isAdded()) return false;
+        int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @Nullable
+    private RestroomFacility findFacilityByTag(String tag) {
+        if (tag == null) return null;
+        for (RestroomFacility f : DataManager.getInstance().getFacilities("ALL", "")) {
+            if (tag.equalsIgnoreCase(f.getLocationTag())) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    private void openPendingVerificationPicker() {
         List<Ticket> pending = DataManager.getInstance().getPendingVerificationTickets();
         if (pending.isEmpty()) {
             GlassBanner.show(getActivity(), "No repairs currently await verification");
             return;
         }
-        if (getActivity() instanceof MainActivity) {
-            ((MainActivity) getActivity()).loadFragment(VerifyFixScreen.newInstance(pending.get(0).getId()));
+        if (pending.size() == 1) {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).loadFragment(VerifyFixScreen.newInstance(pending.get(0).getId()));
+            }
+            return;
         }
+
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_verify_picker";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(tag);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(28));
+
+        View scrim = new View(requireContext());
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
+        scrim.setAlpha(0f);
+        overlay.addView(scrim);
+
+        LinearLayout sheet = new LinearLayout(requireContext());
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(12), dp(48), dp(12), dp(22));
+        sheet.setLayoutParams(sheetParams);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        sheet.setPadding(dp(22), dp(12), dp(22), dp(20));
+        sheet.setClickable(true);
+        sheet.setTranslationY(dp(340));
+        sheet.setAlpha(0f);
+
+        Runnable dismiss = () -> {
+            scrim.animate().alpha(0f).setDuration(180).start();
+            sheet.animate().translationY(dp(300)).alpha(0f).setDuration(200)
+                    .setInterpolator(new AccelerateInterpolator(1.6f))
+                    .withEndAction(() -> contentRoot.removeView(overlay))
+                    .start();
+        };
+
+        View handle = new View(requireContext());
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.bottomMargin = dp(14);
+        handle.setLayoutParams(handleLp);
+        handle.setBackgroundColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        handle.setAlpha(0.35f);
+        sheet.addView(handle);
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int redText = ContextCompat.getColor(requireContext(), R.color.pill_red_text);
+        int redBg = ContextCompat.getColor(requireContext(), R.color.pill_red_bg);
+        int amberText = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
+        int amberBg = ContextCompat.getColor(requireContext(), R.color.pill_amber_bg);
+        int trackFill = ContextCompat.getColor(requireContext(), R.color.glass_track_fill);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("Choose a Repair to Verify");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(19f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText(pending.size() + " completed JPPHB repairs await community confirmation (+5 XP each)");
+        tvSub.setTextColor(textSecondary);
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, dp(3), 0, dp(14));
+        sheet.addView(tvSub);
+
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout listBox = new LinearLayout(requireContext());
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox);
+
+        for (Ticket t : pending) {
+            MaterialCardView itemCard = new MaterialCardView(requireContext());
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.bottomMargin = dp(10);
+            itemCard.setLayoutParams(cardLp);
+            itemCard.setCardBackgroundColor(trackFill);
+            itemCard.setRadius(dp(16));
+            itemCard.setCardElevation(0f);
+            itemCard.setStrokeWidth(0);
+
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            LinearLayout col = new LinearLayout(requireContext());
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvLoc = new TextView(requireContext());
+            tvLoc.setText(t.getFullLocation());
+            tvLoc.setTextColor(textPrimary);
+            tvLoc.setTextSize(13.5f);
+            tvLoc.setTypeface(null, Typeface.BOLD);
+            col.addView(tvLoc);
+
+            Date ts = t.getCompletedAt() != null ? t.getCompletedAt() : t.getCreatedAt();
+            String rel = ts != null
+                    ? DateUtils.getRelativeTimeSpanString(ts.getTime(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+                    : "Recently";
+
+            TextView tvIssue = new TextView(requireContext());
+            tvIssue.setText(t.getIssueLabel() + " • Fixed " + rel);
+            tvIssue.setTextColor(textSecondary);
+            tvIssue.setTextSize(12f);
+            tvIssue.setPadding(0, dp(2), 0, 0);
+            col.addView(tvIssue);
+
+            row.addView(col);
+
+            boolean isCritical = t.isUrgentDispatch() || "CRITICAL".equalsIgnoreCase(t.getSeverity().name());
+            TextView tvSev = new TextView(requireContext());
+            tvSev.setText(t.getSeverity().getLabel());
+            tvSev.setTextColor(isCritical ? redText : amberText);
+            tvSev.setTextSize(11f);
+            tvSev.setTypeface(null, Typeface.BOLD);
+            tvSev.setPadding(dp(8), dp(4), dp(8), dp(4));
+            GradientDrawable sevBg = new GradientDrawable();
+            sevBg.setCornerRadius(dp(10));
+            sevBg.setColor(isCritical ? redBg : amberBg);
+            tvSev.setBackground(sevBg);
+            LinearLayout.LayoutParams sevLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sevLp.setMarginStart(dp(8));
+            row.addView(tvSev, sevLp);
+
+            TextView tvGo = new TextView(requireContext());
+            tvGo.setText("›");
+            tvGo.setTextColor(primary);
+            tvGo.setTextSize(20f);
+            tvGo.setTypeface(null, Typeface.BOLD);
+            tvGo.setPadding(dp(8), 0, 0, 0);
+            row.addView(tvGo);
+
+            itemCard.addView(row);
+            UiMotion.attachSpringPress(itemCard);
+            itemCard.setOnClickListener(v -> {
+                dismiss.run();
+                if (getActivity() instanceof MainActivity) {
+                    ((MainActivity) getActivity()).loadFragment(VerifyFixScreen.newInstance(t.getId()));
+                }
+            });
+            listBox.addView(itemCard);
+        }
+
+        int maxH = Math.min(dp(300), (int) (getResources().getDisplayMetrics().heightPixels * 0.42f));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, pending.size() > 3 ? maxH : ViewGroup.LayoutParams.WRAP_CONTENT);
+        sheet.addView(scroll, scrollLp);
+
+        MaterialButton btnCancel = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        cLp.topMargin = dp(10);
+        btnCancel.setLayoutParams(cLp);
+        btnCancel.setText("Close");
+        btnCancel.setAllCaps(false);
+        btnCancel.setTextColor(textPrimary);
+        btnCancel.setBackgroundTintList(ColorStateList.valueOf(resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant)));
+        btnCancel.setCornerRadius(dp(14));
+        btnCancel.setOnClickListener(v -> dismiss.run());
+        sheet.addView(btnCancel);
+
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+
+        scrim.animate().alpha(1f).setDuration(200).start();
+        sheet.animate().translationY(0f).alpha(1f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
+    }
+
+    private void showFullScreenMap() {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_fullscreen_map";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        fullscreenCategory = activeCategory;
+        fullscreenMapReady = false;
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(tag);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(20));
+        overlay.setBackgroundColor(resolveThemeColor(android.R.attr.colorBackground));
+        overlay.setAlpha(0f);
+
+        WebView fullWv = new WebView(requireContext());
+        fullWv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        fullscreenWebView = fullWv;
+        configureMapWebView(fullWv, true, () -> {
+            fullscreenMapReady = true;
+            pushZonesToWebView(fullWv, fullscreenCategory, true);
+        });
+        overlay.addView(fullWv);
+
+        Runnable dismiss = () -> {
+            overlay.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+                if (fullscreenWebView != null) {
+                    fullscreenWebView.destroy();
+                    fullscreenWebView = null;
+                }
+                fullscreenMapReady = false;
+                contentRoot.removeView(overlay);
+            }).start();
+        };
+
+        // Top Floating Liquid Glass Controls Bar (Title, Filter Chips, Recenter, Close)
+        LinearLayout topControls = new LinearLayout(requireContext());
+        topControls.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        topLp.setMargins(dp(14), dp(42), dp(14), 0);
+        topControls.setLayoutParams(topLp);
+
+        LinearLayout headerBar = new LinearLayout(requireContext());
+        headerBar.setOrientation(LinearLayout.HORIZONTAL);
+        headerBar.setGravity(Gravity.CENTER_VERTICAL);
+
+        MaterialCardView titlePill = new MaterialCardView(requireContext());
+        titlePill.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_pill_fill));
+        titlePill.setRadius(dp(18));
+        titlePill.setCardElevation(dp(4));
+        titlePill.setStrokeColor(ContextCompat.getColor(requireContext(), R.color.glass_pill_stroke));
+        titlePill.setStrokeWidth(dp(1));
+        TextView tvMapHdr = new TextView(requireContext());
+        tvMapHdr.setText("UM Campus Live Map");
+        tvMapHdr.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        tvMapHdr.setTextSize(14f);
+        tvMapHdr.setTypeface(null, Typeface.BOLD);
+        tvMapHdr.setPadding(dp(14), dp(8), dp(14), dp(8));
+        titlePill.addView(tvMapHdr);
+        headerBar.addView(titlePill);
+
+        View spacer = new View(requireContext());
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        headerBar.addView(spacer);
+
+        MaterialButton btnRecenter = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnRecenter.setText("Recenter");
+        btnRecenter.setAllCaps(false);
+        btnRecenter.setTextSize(12f);
+        btnRecenter.setTypeface(null, Typeface.BOLD);
+        btnRecenter.setTextColor(resolveThemeColor(androidx.appcompat.R.attr.colorPrimary));
+        btnRecenter.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.glass_pill_fill)));
+        btnRecenter.setCornerRadius(dp(16));
+        btnRecenter.setInsetTop(0);
+        btnRecenter.setInsetBottom(0);
+        LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        recLp.setMarginEnd(dp(8));
+        btnRecenter.setLayoutParams(recLp);
+        btnRecenter.setOnClickListener(v -> fullWv.evaluateJavascript("if (window.recenterUm) window.recenterUm();", null));
+        headerBar.addView(btnRecenter);
+
+        MaterialButton btnClose = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnClose.setText("✕ Close");
+        btnClose.setAllCaps(false);
+        btnClose.setTextSize(12f);
+        btnClose.setTypeface(null, Typeface.BOLD);
+        btnClose.setTextColor(Color.WHITE);
+        btnClose.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#CC0F172A")));
+        btnClose.setCornerRadius(dp(16));
+        btnClose.setInsetTop(0);
+        btnClose.setInsetBottom(0);
+        btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        btnClose.setOnClickListener(v -> dismiss.run());
+        headerBar.addView(btnClose);
+
+        topControls.addView(headerBar);
+
+        // Live Zone Filter Chips inside Full-Screen Map
+        LinearLayout chipRow = new LinearLayout(requireContext());
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        crLp.topMargin = dp(10);
+        chipRow.setLayoutParams(crLp);
+
+        String[][] scopes = {{"All", "ALL"}, {"Academic", "ACADEMIC"}, {"Hostels", "HOSTEL"}, {"Water", "WATER"}};
+        MaterialButton[] mapFilterBtns = new MaterialButton[scopes.length];
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int glassFill = ContextCompat.getColor(requireContext(), R.color.glass_pill_fill);
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+
+        for (int i = 0; i < scopes.length; i++) {
+            final int idx = i;
+            final String label = scopes[i][0];
+            final String cat = scopes[i][1];
+            MaterialButton b = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            b.setText(label);
+            b.setAllCaps(false);
+            b.setTextSize(11.5f);
+            b.setTypeface(null, Typeface.BOLD);
+            b.setInsetTop(0);
+            b.setInsetBottom(0);
+            b.setCornerRadius(dp(15));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+            bLp.setMarginEnd(dp(6));
+            b.setLayoutParams(bLp);
+            mapFilterBtns[i] = b;
+
+            boolean sel = cat.equalsIgnoreCase(fullscreenCategory);
+            b.setBackgroundTintList(ColorStateList.valueOf(sel ? primary : glassFill));
+            b.setTextColor(sel ? Color.WHITE : textPrimary);
+
+            b.setOnClickListener(v -> {
+                fullscreenCategory = cat;
+                for (int j = 0; j < mapFilterBtns.length; j++) {
+                    boolean active = (j == idx);
+                    mapFilterBtns[j].setBackgroundTintList(ColorStateList.valueOf(active ? primary : glassFill));
+                    mapFilterBtns[j].setTextColor(active ? Color.WHITE : textPrimary);
+                }
+                if (fullscreenMapReady) {
+                    pushZonesToWebView(fullWv, fullscreenCategory, true);
+                }
+            });
+            chipRow.addView(b);
+        }
+        topControls.addView(chipRow);
+        overlay.addView(topControls);
+
+        // Bottom Legend Pill
+        MaterialCardView legendCard = new MaterialCardView(requireContext());
+        FrameLayout.LayoutParams legLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        legLp.bottomMargin = dp(28);
+        legendCard.setLayoutParams(legLp);
+        legendCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_pill_fill));
+        legendCard.setRadius(dp(18));
+        legendCard.setCardElevation(dp(4));
+        legendCard.setStrokeColor(ContextCompat.getColor(requireContext(), R.color.glass_pill_stroke));
+        legendCard.setStrokeWidth(dp(1));
+
+        TextView tvLegend = new TextView(requireContext());
+        tvLegend.setText("🟢 Healthy   🟠 Active   🔴 Urgent   •   Tap any pin");
+        tvLegend.setTextColor(textPrimary);
+        tvLegend.setTextSize(11.5f);
+        tvLegend.setTypeface(null, Typeface.BOLD);
+        tvLegend.setPadding(dp(14), dp(8), dp(14), dp(8));
+        legendCard.addView(tvLegend);
+        overlay.addView(legendCard);
+
+        contentRoot.addView(overlay);
+        overlay.animate().alpha(1f).setDuration(220).start();
     }
 
     @Override
@@ -166,6 +658,21 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
     public void onStop() {
         super.onStop();
         DataManager.getInstance().removeListener(this);
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        if (webviewUmMap != null) {
+            webviewUmMap.destroy();
+            webviewUmMap = null;
+        }
+        if (fullscreenWebView != null) {
+            fullscreenWebView.destroy();
+            fullscreenWebView = null;
+        }
+        previewMapReady = false;
+        fullscreenMapReady = false;
     }
 
     @Override
@@ -225,16 +732,28 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                             + (pending.size() > 1 ? "s" : "") + " Need Your Verification");
                 }
                 if (tvVerifyBannerSub != null) {
-                    tvVerifyBannerSub.setText(first.getLocationTitle() + " • " + first.getIssueLabel() + " (+5 XP)");
+                    String preview = first.getFullLocation() + " • " + first.getIssueLabel();
+                    tvVerifyBannerSub.setText(pending.size() > 1
+                            ? preview + " (Tap to choose)"
+                            : preview + " (+5 XP)");
                 }
             }
         }
 
-        renderLiveMapPins(all);
+        if (useVectorMapFallback) {
+            renderFallbackPins(all);
+        } else if (previewMapReady) {
+            pushZonesToWebView(webviewUmMap, activeCategory, false);
+        }
+
+        if (fullscreenWebView != null && fullscreenMapReady) {
+            pushZonesToWebView(fullscreenWebView, fullscreenCategory, true);
+        }
+
         renderFacilitiesList();
     }
 
-    private void renderLiveMapPins(List<RestroomFacility> allFacilities) {
+    private void renderFallbackPins(List<RestroomFacility> allFacilities) {
         if (mapPinsOverlay == null || !isAdded()) return;
         mapPinsOverlay.post(() -> {
             if (!isAdded() || mapPinsOverlay == null) return;
@@ -247,20 +766,13 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
             int amber = ContextCompat.getColor(requireContext(), R.color.amber_warn);
             int red = ContextCompat.getColor(requireContext(), R.color.emergency_red);
-            int white = ContextCompat.getColor(requireContext(), R.color.pure_white);
 
-            for (Object[] z : MAP_ZONES) {
+            for (Object[] z : FALLBACK_ZONES) {
                 String tag = (String) z[0];
                 float xf = (float) z[1];
                 float yf = (float) z[2];
 
-                RestroomFacility matched = null;
-                for (RestroomFacility f : allFacilities) {
-                    if (tag.equalsIgnoreCase(f.getLocationTag())) {
-                        matched = f;
-                        break;
-                    }
-                }
+                RestroomFacility matched = findFacilityByTag(tag);
                 if (matched == null) continue;
                 final RestroomFacility facility = matched;
 
@@ -271,7 +783,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                     pinColor = amber;
                 }
 
-                // Sleek Apple Maps floating zone pill pin (dot + short zone code)
                 LinearLayout pin = new LinearLayout(requireContext());
                 pin.setOrientation(LinearLayout.HORIZONTAL);
                 pin.setGravity(Gravity.CENTER_VERTICAL);
@@ -355,7 +866,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             row.setClickable(true);
             row.setFocusable(true);
 
-            // Live status dot
             int dotColor = emerald;
             int pillBg = emeraldBg;
             int pillTextColor = emerald;
@@ -382,7 +892,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             dot.setBackground(dotDrawable);
             row.addView(dot);
 
-            // Name + compact subtitle
             LinearLayout textCol = new LinearLayout(requireContext());
             textCol.setOrientation(LinearLayout.VERTICAL);
             textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -406,7 +915,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             textCol.addView(tvSub, subLp);
             row.addView(textCol);
 
-            // Compact status pill
             TextView tvPill = new TextView(requireContext());
             tvPill.setText(pillLabel);
             tvPill.setTextColor(pillTextColor);
@@ -422,7 +930,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             pillLp.setMarginStart(dp(8));
             row.addView(tvPill, pillLp);
 
-            // Trailing chevron
             TextView tvChevron = new TextView(requireContext());
             tvChevron.setText("›");
             tvChevron.setTextColor(textSecondary);
@@ -462,7 +969,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         overlay.setClickable(true);
         overlay.setFocusable(true);
-        overlay.setElevation(dp(24));
+        // Higher than fullscreen map overlay (20dp) so it renders cleanly above it
+        overlay.setElevation(dp(32));
 
         View scrim = new View(requireContext());
         scrim.setLayoutParams(new FrameLayout.LayoutParams(
@@ -491,7 +999,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                     .start();
         };
 
-        // Grab handle
         View handle = new View(requireContext());
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -505,6 +1012,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
         int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int redText = ContextCompat.getColor(requireContext(), R.color.pill_red_text);
 
         TextView tvTitle = new TextView(requireContext());
         tvTitle.setText(facility.getName());
@@ -522,14 +1030,13 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         tvMeta.setPadding(0, dp(3), 0, dp(14));
         sheet.addView(tvMeta);
 
-        // Live active tickets for this zone
         List<Ticket> activeTickets = DataManager.getInstance().getActiveTicketsForZone(facility.getLocationTag());
 
         ScrollView scroll = new ScrollView(requireContext());
         LinearLayout ticketsBox = new LinearLayout(requireContext());
         ticketsBox.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(ticketsBox);
-        int maxH = Math.min(dp(220), (int) (getResources().getDisplayMetrics().heightPixels * 0.30f));
+        int maxH = Math.min(dp(240), (int) (getResources().getDisplayMetrics().heightPixels * 0.34f));
 
         if (activeTickets.isEmpty()) {
             MaterialCardView okCard = new MaterialCardView(requireContext());
@@ -570,11 +1077,20 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 tInner.setPadding(dp(14), dp(11), dp(14), dp(11));
 
                 TextView tvIssue = new TextView(requireContext());
-                tvIssue.setText(t.getStallAndIssue());
+                tvIssue.setText(t.getIssueLabel());
                 tvIssue.setTextColor(textPrimary);
-                tvIssue.setTextSize(13.5f);
+                tvIssue.setTextSize(14f);
                 tvIssue.setTypeface(null, Typeface.BOLD);
                 tInner.addView(tvIssue);
+
+                // Always show exact Building, Block, Floor & Stall
+                TextView tvLoc = new TextView(requireContext());
+                tvLoc.setText(t.getFullLocation());
+                tvLoc.setTextColor(primary);
+                tvLoc.setTextSize(12f);
+                tvLoc.setTypeface(null, Typeface.BOLD);
+                tvLoc.setPadding(0, dp(2), 0, 0);
+                tInner.addView(tvLoc);
 
                 TextView tvStatus = new TextView(requireContext());
                 tvStatus.setText("Status: " + t.getStatus().getLabel() + " • Severity: " + t.getSeverity().getLabel());
@@ -582,6 +1098,16 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 tvStatus.setTextSize(11.5f);
                 tvStatus.setPadding(0, dp(2), 0, 0);
                 tInner.addView(tvStatus);
+
+                if (t.getStatus() == TicketStatus.REPORTED && t.isUrgentDispatch()) {
+                    TextView tvUrgent = new TextView(requireContext());
+                    tvUrgent.setText("Urgent • Queued for JPPHB Operations");
+                    tvUrgent.setTextColor(redText);
+                    tvUrgent.setTextSize(11f);
+                    tvUrgent.setTypeface(null, Typeface.BOLD);
+                    tvUrgent.setPadding(0, dp(3), 0, 0);
+                    tInner.addView(tvUrgent);
+                }
 
                 if (t.getStatus() == TicketStatus.PENDING_VERIFICATION) {
                     MaterialButton btnVerify = new MaterialButton(requireContext());
@@ -599,6 +1125,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                     btnVerify.setInsetBottom(0);
                     btnVerify.setOnClickListener(v -> {
                         dismiss.run();
+                        dismissOverlayIfPresent(contentRoot, "jiesync_fullscreen_map");
                         if (getActivity() instanceof MainActivity) {
                             ((MainActivity) getActivity()).loadFragment(VerifyFixScreen.newInstance(t.getId()));
                         }
@@ -614,7 +1141,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             sheet.addView(scroll, scrollLp);
         }
 
-        // Primary Action: 1-tap Report Issue Here (pre-fills Building!)
         MaterialButton btnReportHere = new MaterialButton(requireContext());
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
@@ -629,6 +1155,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         btnReportHere.setCornerRadius(dp(15));
         btnReportHere.setOnClickListener(v -> {
             dismiss.run();
+            dismissOverlayIfPresent(contentRoot, "jiesync_fullscreen_map");
             if (getActivity() instanceof MainActivity) {
                 ((MainActivity) getActivity()).loadFragment(
                         ReportIncidentScreen.newInstance(mapLocationTagToBuilding(facility.getLocationTag())));
@@ -658,9 +1185,22 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 .setInterpolator(new DecelerateInterpolator(2.2f)).start();
     }
 
+    private void dismissOverlayIfPresent(ViewGroup contentRoot, String tag) {
+        if ("jiesync_fullscreen_map".equals(tag) && fullscreenWebView != null) {
+            fullscreenWebView.destroy();
+            fullscreenWebView = null;
+            fullscreenMapReady = false;
+        }
+        View v = contentRoot.findViewWithTag(tag);
+        if (v != null) {
+            contentRoot.removeView(v);
+        }
+    }
+
     private String mapLocationTagToBuilding(String tag) {
         if ("ENG".equalsIgnoreCase(tag)) return "Faculty of Engineering";
         if ("SCIENCE".equalsIgnoreCase(tag)) return "Faculty of Science";
+        if ("LIBRARY".equalsIgnoreCase(tag)) return "Main Library";
         if ("WATER_KK10".equalsIgnoreCase(tag)) return "KK10";
         return tag;
     }
@@ -688,6 +1228,9 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             else if (id == R.id.chip_hostels) activeCategory = "HOSTEL";
             else if (id == R.id.chip_water) activeCategory = "WATER";
             else activeCategory = "ALL";
+        }
+        if (previewMapReady) {
+            pushZonesToWebView(webviewUmMap, activeCategory, false);
         }
         renderFacilitiesList();
     }

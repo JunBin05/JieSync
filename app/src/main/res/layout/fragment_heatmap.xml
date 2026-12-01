@@ -281,7 +281,7 @@
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_heatmap"
             android:layout_width="match_parent"
-            android:layout_height="196dp"
+            android:layout_height="224dp"
             android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/glass_card_fill"
             app:cardCornerRadius="24dp"
@@ -293,7 +293,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
-                <!-- Clean Apple Maps Terrain Canvas (no broken grey boxes or fake static pins) -->
+                <!-- Offline fallback behind live interactive UM Leaflet WebView -->
                 <ImageView
                     android:id="@+id/iv_map_placeholder"
                     android:layout_width="match_parent"
@@ -302,11 +302,18 @@
                     android:scaleType="centerCrop"
                     android:src="@drawable/bg_campus_heatmap_art" />
 
-                <!-- Dynamic Live Zone Pins Container (bound to real Firestore tickets) -->
+                <WebView
+                    android:id="@+id/webview_um_map"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@android:color/transparent" />
+
+                <!-- Dynamic Live Zone Pins Fallback Container -->
                 <FrameLayout
                     android:id="@+id/map_pins_overlay"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
 
                 <!-- Floating Liquid Glass Map Title Pill -->
                 <com.google.android.material.card.MaterialCardView
@@ -331,6 +338,29 @@
                         android:textStyle="bold" />
                 </com.google.android.material.card.MaterialCardView>
 
+                <!-- Floating Top-Right Expand Map Pill -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_expand_map"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_gravity="top|end"
+                    android:layout_margin="12dp"
+                    android:backgroundTint="@color/glass_pill_fill"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="11dp"
+                    android:text="Expand Map ⤢"
+                    android:textAllCaps="false"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="15dp"
+                    app:elevation="2dp"
+                    app:strokeColor="@color/glass_pill_stroke"
+                    app:strokeWidth="1dp" />
+
                 <!-- Floating Live Legend & Health Summary Pill -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="wrap_content"
@@ -349,7 +379,7 @@
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="5dp"
-                        android:text="Tap any zone pin or building below"
+                        android:text="Tap any zone pin or Expand Map"
                         android:textColor="?android:attr/textColorPrimary"
                         android:textSize="11sp"
                         android:textStyle="bold" />

@@ -12,11 +12,21 @@ public class RestroomFacility {
     private double avgFlowRateLpm; // L/min
     private double hoursSavedByAi;  // Hours saved by rapid AI dispatch
     private String lastInspected;
+    private double latitude;
+    private double longitude;
 
     public RestroomFacility(String id, String name, String category, String locationTag,
                             int totalRestrooms, int operationalRestrooms, String status,
                             int reportCount, double avgFlowRateLpm, double hoursSavedByAi,
                             String lastInspected) {
+        this(id, name, category, locationTag, totalRestrooms, operationalRestrooms, status,
+                reportCount, avgFlowRateLpm, hoursSavedByAi, lastInspected, 3.1220, 101.6538);
+    }
+
+    public RestroomFacility(String id, String name, String category, String locationTag,
+                            int totalRestrooms, int operationalRestrooms, String status,
+                            int reportCount, double avgFlowRateLpm, double hoursSavedByAi,
+                            String lastInspected, double latitude, double longitude) {
         this.id = id;
         this.name = name;
         this.category = category;
@@ -28,7 +38,12 @@ public class RestroomFacility {
         this.avgFlowRateLpm = avgFlowRateLpm;
         this.hoursSavedByAi = hoursSavedByAi;
         this.lastInspected = lastInspected;
+        this.latitude = latitude;
+        this.longitude = longitude;
     }
+
+    public double getLatitude() { return latitude; }
+    public double getLongitude() { return longitude; }
 
     public String getId() { return id; }
     public String getName() { return name; }

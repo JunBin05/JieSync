@@ -470,6 +470,9 @@ public class DataManager {
         historyEntry.put("status", newStatus);
         historyEntry.put("changedBy", uid);
         historyEntry.put("changedAt", now);
+        historyEntry.put("note", confirmedFixed
+                ? "Verified fixed by UM Resident"
+                : "Reopened by UM Resident: Still broken");
 
         Map<String, Object> updates = new HashMap<>();
         updates.put(Ticket.FIELD_STATUS, newStatus);
@@ -479,6 +482,7 @@ public class DataManager {
             updates.put(Ticket.FIELD_RESOLVED_AT, now);
         } else {
             updates.put(Ticket.FIELD_URGENT_DISPATCH, true);
+            updates.put("reopenCount", FieldValue.increment(1));
         }
 
         db.collection(COLLECTION_TICKETS).document(ticketId)
@@ -515,18 +519,23 @@ public class DataManager {
 
             String zone = getStr(doc, "zone", "UM Campus");
             String block = getStr(doc, "block", "");
+            String floor = getStr(doc, "floor", "");
             String stall = getStr(doc, "stallId", "");
             String issueType = getStr(doc, "issueType", "Restroom Issue");
             String status = getStr(doc, "status", "REPORTED");
             double waterSaved = getDouble(doc, "estimatedWaterSavedLiters", 0.0);
 
-            String location = zone;
+            StringBuilder locBuilder = new StringBuilder(zone);
             if (!block.isEmpty()) {
-                location += block.toLowerCase(Locale.ROOT).startsWith("block") ? (" " + block) : (" Block " + block);
+                locBuilder.append(block.toLowerCase(Locale.ROOT).startsWith("block") ? (" " + block) : (" Block " + block));
+            }
+            if (!floor.isEmpty()) {
+                locBuilder.append(" • ").append(formatFloorLabel(floor));
             }
             if (!stall.isEmpty()) {
-                location += " • " + stall;
+                locBuilder.append(" • ").append(stall.toLowerCase(Locale.ROOT).contains("stall") ? stall : ("Stall " + stall));
             }
+            String location = locBuilder.toString();
 
             Timestamp createdTs = doc.getTimestamp("createdAt");
             long createdMs = (createdTs != null) ? createdTs.toDate().getTime() : 0L;
@@ -537,7 +546,7 @@ public class DataManager {
             int xp = "RESOLVED".equalsIgnoreCase(status) ? 15 : 10;
             userSubmissions.add(new UserSubmission(
                     doc.getId(),
-                    zone + (block.isEmpty() ? "" : " " + block) + " • " + issueType,
+                    location + " • " + issueType,
                     location,
                     relativeTime,
                     xp,
@@ -578,18 +587,25 @@ public class DataManager {
         this.pendingVerificationCount = pendingVerif;
 
         facilities.clear();
-        facilities.add(buildFacility("F-101", "KK10 Block B Restrooms", "HOSTEL", "KK10", 12, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-102", "KK12 Block A Restrooms", "HOSTEL", "KK12", 10, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-103", "FSKTM Block A Restrooms", "ACADEMIC", "FSKTM", 15, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-104", "Faculty of Engineering Bldg E", "ACADEMIC", "ENG", 20, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-105", "KK1 Block C Restrooms", "HOSTEL", "KK1", 8, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-106", "Dewan Tunku Canselor (DTC)", "ACADEMIC", "DTC", 14, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-107", "Water Dispenser Station KK10", "WATER", "WATER_KK10", 4, activeCounts, urgentByZone));
-        facilities.add(buildFacility("F-108", "Faculty of Science Restrooms", "ACADEMIC", "SCIENCE", 18, activeCounts, urgentByZone));
+        // Geographically verified Universiti Malaya (UM) campus landmarks & coordinates
+        facilities.add(buildFacility("F-101", "KK10 — Tun Ahmad Zaidi", "HOSTEL", "KK10", 12, activeCounts, urgentByZone, 3.1249, 101.6528));
+        facilities.add(buildFacility("F-102", "KK12 — Raja Dr. Nazrin Shah", "HOSTEL", "KK12", 10, activeCounts, urgentByZone, 3.1249, 101.6608));
+        facilities.add(buildFacility("F-103", "FSKTM (Computer Science & IT)", "ACADEMIC", "FSKTM", 15, activeCounts, urgentByZone, 3.1284, 101.6505));
+        facilities.add(buildFacility("F-104", "Faculty of Engineering", "ACADEMIC", "ENG", 20, activeCounts, urgentByZone, 3.1179, 101.6553));
+        facilities.add(buildFacility("F-105", "KK1 — Tuanku Abdul Rahman", "HOSTEL", "KK1", 8, activeCounts, urgentByZone, 3.1205, 101.6500));
+        facilities.add(buildFacility("F-106", "Dewan Tunku Canselor (DTC)", "ACADEMIC", "DTC", 14, activeCounts, urgentByZone, 3.1220, 101.6566));
+        facilities.add(buildFacility("F-107", "Water Dispenser — KK10", "WATER", "WATER_KK10", 4, activeCounts, urgentByZone, 3.1244, 101.6534));
+        facilities.add(buildFacility("F-108", "Faculty of Science", "ACADEMIC", "SCIENCE", 18, activeCounts, urgentByZone, 3.1228, 101.6542));
+        facilities.add(buildFacility("F-109", "UM Main Library", "ACADEMIC", "LIBRARY", 12, activeCounts, urgentByZone, 3.1215, 101.6531));
+        facilities.add(buildFacility("F-110", "KK8 — Kinabalu", "HOSTEL", "KK8", 12, activeCounts, urgentByZone, 3.1299, 101.6494));
+        facilities.add(buildFacility("F-111", "KK7 — Za'ba", "HOSTEL", "KK7", 10, activeCounts, urgentByZone, 3.1253, 101.6508));
+        facilities.add(buildFacility("F-112", "KK6 — Ibnu Sina", "HOSTEL", "KK6", 10, activeCounts, urgentByZone, 3.1155, 101.6557));
+        facilities.add(buildFacility("F-113", "KK4 — Bestari", "HOSTEL", "KK4", 10, activeCounts, urgentByZone, 3.1253, 101.6498));
     }
 
     private RestroomFacility buildFacility(String id, String name, String category, String tag, int total,
-                                           Map<String, Integer> activeCounts, Map<String, Boolean> urgentByZone) {
+                                           Map<String, Integer> activeCounts, Map<String, Boolean> urgentByZone,
+                                           double lat, double lng) {
         int active = activeCounts.getOrDefault(tag, 0);
         int operational = Math.max(0, total - active);
         boolean urgent = Boolean.TRUE.equals(urgentByZone.get(tag));
@@ -605,16 +621,28 @@ public class DataManager {
         double hoursSaved = active > 0 ? active * 1.5 : 0.0;
         String lastUpdate = active > 0 ? (active + " active ticket" + (active > 1 ? "s" : "")) : "All operational";
         return new RestroomFacility(id, name, category, tag, total, operational, status,
-                active, flowRate, hoursSaved, lastUpdate);
+                active, flowRate, hoursSaved, lastUpdate, lat, lng);
+    }
+
+    private String formatFloorLabel(String floor) {
+        String f = floor.trim();
+        if (f.equalsIgnoreCase("G") || f.equalsIgnoreCase("GF")) return "Ground Floor";
+        if (f.matches("\\d+")) return "Level " + f;
+        return f;
     }
 
     private String normalizeZoneKey(String rawZone) {
         if (rawZone.contains("KK10")) return "KK10";
         if (rawZone.contains("KK12")) return "KK12";
+        if (rawZone.contains("KK8")) return "KK8";
+        if (rawZone.contains("KK7")) return "KK7";
+        if (rawZone.contains("KK6")) return "KK6";
+        if (rawZone.contains("KK4")) return "KK4";
         if (rawZone.contains("KK1")) return "KK1";
         if (rawZone.contains("FSKTM")) return "FSKTM";
         if (rawZone.contains("ENG")) return "ENG";
         if (rawZone.contains("SCIENCE")) return "SCIENCE";
+        if (rawZone.contains("LIBRARY")) return "LIBRARY";
         if (rawZone.contains("DTC")) return "DTC";
         return rawZone;
     }

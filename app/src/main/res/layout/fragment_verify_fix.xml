@@ -16,25 +16,51 @@
         android:paddingTop="20dp"
         android:paddingBottom="108dp">
 
-        <!-- Header -->
-        <TextView
-            android:id="@+id/tv_header_verify"
-            android:layout_width="wrap_content"
+        <!-- Header with Back Button -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:letterSpacing="-0.025"
-            android:text="Verify Facility Fix"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="28sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tv_verify_subtitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Community validation • 2-of-3 consensus required"
-            android:textColor="?android:attr/textColorSecondary"
-            android:textSize="13sp" />
+            <ImageView
+                android:id="@+id/btn_verify_back"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_circle_surface"
+                android:contentDescription="Back"
+                android:elevation="2dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_back"
+                app:tint="?android:attr/textColorPrimary" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_header_verify"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="-0.025"
+                    android:text="Verify Facility Fix"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_verify_subtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Community validation • 2-of-3 consensus required"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
 
         <!-- Incident Metadata Card (Liquid Glass) -->
         <com.google.android.material.card.MaterialCardView

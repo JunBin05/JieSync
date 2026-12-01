@@ -1,6 +1,9 @@
 package my.edu.um.jiesync.ui;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -12,6 +15,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognizerIntent;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -24,6 +28,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
@@ -37,8 +42,10 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
+import my.edu.um.jiesync.ai.AiTriageService;
 import my.edu.um.jiesync.data.DataManager;
 
 public class ReportIncidentScreen extends Fragment {
@@ -63,6 +70,12 @@ public class ReportIncidentScreen extends Fragment {
     private static final String[] FLOORS = {"Ground Floor", "Level 1", "Level 2", "Level 3"};
     private static final String[] STALLS = {"Male Stall 1", "Male Stall 2", "Male Stall 3", "Female Stall 1", "Female Stall 2", "OKU Restroom"};
     private static final String[] PHOTO_SOURCES = {"Take Photo with Camera", "Choose Photo from Gallery", "Use Sample Leak Photo"};
+    private static final String[] QR_PRESETS = {
+            "KK10 • Block B • Ground Floor • Male Stall 2",
+            "FSKTM • Block A • Level 1 • Female Stall 1",
+            "Faculty of Engineering • Block E • Level 2 • Male Stall 1",
+            "KK12 • Block A • Level 2 • Male Stall 4"
+    };
 
     public static ReportIncidentScreen newInstance(@Nullable String preselectedBuilding) {
         ReportIncidentScreen fragment = new ReportIncidentScreen();
@@ -103,6 +116,11 @@ public class ReportIncidentScreen extends Fragment {
                     onPhotoAcquired(uri);
                 }
             });
+
+    private final ActivityResultLauncher<Intent> voiceInputLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), this::handleVoiceResult);
+
+    private String lastAiConfidenceLabel = "";
 
     private TextView tvLocationSource;
     private TextView tvFacilityName;
@@ -216,17 +234,25 @@ public class ReportIncidentScreen extends Fragment {
             }));
         }
 
-        // 1-Tap Door QR Scan (FR2.1)
+        // 1-Tap Door QR Scan Sheet (FR2.1)
         if (btnScanQr != null) {
             UiMotion.attachSpringPress(btnScanQr);
-            btnScanQr.setOnClickListener(v -> {
-                selectedBuilding = "KK10";
-                selectedBlock = "Block B";
-                selectedFloor = "Ground Floor";
-                selectedStall = "Male Stall 2";
-                updateLocationViews(true);
-                GlassBanner.show(getActivity(), "Door QR Scanned • KK10 Block B • Male Stall 2");
-            });
+            btnScanQr.setOnClickListener(v -> showLocationPicker(
+                    "Scan Door QR Sticker",
+                    QR_PRESETS,
+                    null,
+                    choice -> {
+                        String[] parts = choice.split(" • ");
+                        if (parts.length == 4) {
+                            selectedBuilding = parts[0];
+                            selectedBlock = parts[1];
+                            selectedFloor = parts[2];
+                            selectedStall = parts[3];
+                            updateLocationViews(true);
+                            GlassBanner.show(getActivity(), "Door QR Scanned • " + choice);
+                        }
+                    }
+            ));
         }
 
         // Step 2: Capture / Pick Photo -> Auto-Run AI Triage (FR2.2 + FR3.1-3.3)
@@ -235,15 +261,10 @@ public class ReportIncidentScreen extends Fragment {
             cardPhoto.setOnClickListener(v -> openPhotoSourcePicker(attachedPhotoCount > 0));
         }
 
-        // Optional Voice Note toggle (FR2.2)
+        // Real Android Speech-to-Text Voice Note (FR2.2)
         if (btnVoiceNote != null) {
-            btnVoiceNote.setOnClickListener(v -> {
-                hasVoiceAttached = !hasVoiceAttached;
-                btnVoiceNote.setText(hasVoiceAttached ? "Voice Attached (4s)" : "Voice Note");
-                GlassBanner.show(getActivity(), hasVoiceAttached
-                        ? "Voice note recorded (4s) & attached"
-                        : "Voice note removed");
-            });
+            UiMotion.attachSpringPress(btnVoiceNote);
+            btnVoiceNote.setOnClickListener(v -> launchVoiceRecognition());
         }
 
         if (btnRestoreDraft != null) {
@@ -370,7 +391,7 @@ public class ReportIncidentScreen extends Fragment {
                     : "";
             return custom.isEmpty() ? "Other Restroom Issue" : custom;
         }
-        String[] labels = {"Toilet Overflow", "No Water Supply", "Broken Bidet", "Clogged Sink"};
+        String[] labels = {"Toilet Overflow", "Broken Bidet Leak", "Clogged Sink", "Dry Shower / No Water"};
         if (selectedFaultIndex >= 0 && selectedFaultIndex < labels.length) {
             return labels[selectedFaultIndex];
         }
@@ -379,13 +400,13 @@ public class ReportIncidentScreen extends Fragment {
 
     private String resolveSeverityForFault(int index) {
         if (index == 0) return "CRITICAL";
-        if (index == 1 || index == 2) return "HIGH";
+        if (index == 1 || index == 3) return "HIGH";
         return "MEDIUM";
     }
 
     private int resolveSeverityScoreForFault(int index) {
         if (index == 0) return 5;
-        if (index == 1 || index == 2) return 4;
+        if (index == 1 || index == 3) return 4;
         return 3;
     }
 
@@ -440,20 +461,71 @@ public class ReportIncidentScreen extends Fragment {
         runAiPhotoCaptureAndTriage();
     }
 
+    private void handleVoiceResult(ActivityResult result) {
+        if (!isAdded()) return;
+        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (matches != null && !matches.isEmpty()) {
+                String spoken = matches.get(0).trim();
+                if (!spoken.isEmpty() && etIncidentNotes != null) {
+                    String existing = etIncidentNotes.getText() != null ? etIncidentNotes.getText().toString().trim() : "";
+                    String merged = existing.isEmpty() ? spoken : (existing + " " + spoken);
+                    etIncidentNotes.setText(merged);
+                    etIncidentNotes.setSelection(merged.length());
+                    hasVoiceAttached = true;
+                    if (btnVoiceNote != null) btnVoiceNote.setText("Voice Added ✓");
+                    GlassBanner.show(getActivity(), "Voice transcribed into notes");
+                    return;
+                }
+            }
+        }
+        GlassBanner.show(getActivity(), "No speech captured");
+    }
+
+    private void launchVoiceRecognition() {
+        if (!isAdded()) return;
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Describe the restroom issue...");
+        try {
+            voiceInputLauncher.launch(intent);
+        } catch (ActivityNotFoundException e) {
+            GlassBanner.show(getActivity(), "Speech-to-text not available on this device — type notes directly");
+        }
+    }
+
     private void runAiPhotoCaptureAndTriage() {
         if (tvAiPrediction != null) {
-            tvAiPrediction.setText("Analyzing with Gemini Vision...");
+            tvAiPrediction.setText("Analyzing photo with AI Vision...");
         }
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (!isAdded()) return;
-            if (capturedPhotoUris.isEmpty()) {
-                capturedPhotoUris.add(null);
-            }
-            attachedPhotoCount = capturedPhotoUris.size();
-            showCapturedPhotoUi();
-            applyFaultSelection(selectedFaultIndex, true);
-            GlassBanner.show(getActivity(), "AI Triage Complete • Severity Verified");
-        }, 450);
+        if (capturedPhotoUris.isEmpty()) {
+            capturedPhotoUris.add(null);
+        }
+        attachedPhotoCount = capturedPhotoUris.size();
+        showCapturedPhotoUi();
+
+        String loc = isLocationComplete()
+                ? selectedBuilding + " " + selectedBlock + " (" + selectedFloor + ", " + selectedStall + ")"
+                : (selectedBuilding != null ? selectedBuilding : "the selected UM restroom");
+
+        AiTriageService.analyzeRestroomPhoto(
+                requireContext(),
+                findFirstRealPhotoUri(),
+                loc,
+                result -> {
+                    if (!isAdded()) return;
+                    lastAiConfidenceLabel = result.engineLabel + " • " + result.confidencePercent + "% confidence";
+                    applyFaultSelection(result.faultIndex, false);
+                    if (etIncidentNotes != null && result.suggestedNote != null && !result.suggestedNote.isEmpty()) {
+                        etIncidentNotes.setText(result.suggestedNote);
+                    }
+                    if (tvAiPrediction != null) {
+                        tvAiPrediction.setText(lastAiConfidenceLabel);
+                    }
+                    GlassBanner.show(getActivity(), result.engineLabel + " • " + result.issueTag + " (" + result.confidencePercent + "%)");
+                }
+        );
     }
 
     private void showCapturedPhotoUi() {
@@ -688,8 +760,12 @@ public class ReportIncidentScreen extends Fragment {
         if (tvAiSlaText != null) tvAiSlaText.setText(slaLabel);
         if (tvAiRoutingNote != null) tvAiRoutingNote.setText(routingNote);
         if (tvAiPrediction != null) {
-            tvAiPrediction.setText("AI Triage • " + severityLabel
-                    + (attachedPhotoCount > 1 ? " (" + attachedPhotoCount + " photos)" : ""));
+            if (!lastAiConfidenceLabel.isEmpty()) {
+                tvAiPrediction.setText(lastAiConfidenceLabel);
+            } else {
+                tvAiPrediction.setText("AI Triage • " + severityLabel
+                        + (attachedPhotoCount > 1 ? " (" + attachedPhotoCount + " photos)" : ""));
+            }
         }
         if (updateDraftedNote && etIncidentNotes != null) {
             etIncidentNotes.setText(aiNote);
