@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,19 +24,26 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.fragment.app.Fragment;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputEditText;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
 import my.edu.um.jiesync.data.DataManager;
 
 public class ReportIncidentScreen extends Fragment {
 
+    private static final String ARG_PRESELECTED_BUILDING = "preselected_building";
     private static final String PREFS_NAME = "jiesync_offline_drafts";
     private static final String KEY_HAS_DRAFT = "has_draft";
     private static final String KEY_BUILDING = "building";
@@ -50,10 +58,21 @@ public class ReportIncidentScreen extends Fragment {
     private static final int MAX_PHOTOS = 3;
     private static final int FAULT_OTHER_INDEX = 4;
 
-    private static final String[] BUILDINGS = {"KK10", "KK12", "KK8", "KK7", "KK4", "KK1", "FSKTM", "Engineering", "Main Library"};
+    private static final String[] BUILDINGS = {"KK10", "KK12", "KK8", "KK7", "KK6", "KK4", "KK1", "FSKTM", "Faculty of Engineering", "Faculty of Science", "DTC", "Main Library"};
     private static final String[] BLOCKS = {"Block A", "Block B", "Block C", "Block D"};
     private static final String[] FLOORS = {"Ground Floor", "Level 1", "Level 2", "Level 3"};
     private static final String[] STALLS = {"Male Stall 1", "Male Stall 2", "Male Stall 3", "Female Stall 1", "Female Stall 2", "OKU Restroom"};
+    private static final String[] PHOTO_SOURCES = {"Take Photo with Camera", "Choose Photo from Gallery", "Use Sample Leak Photo"};
+
+    public static ReportIncidentScreen newInstance(@Nullable String preselectedBuilding) {
+        ReportIncidentScreen fragment = new ReportIncidentScreen();
+        if (preselectedBuilding != null && !preselectedBuilding.trim().isEmpty()) {
+            Bundle args = new Bundle();
+            args.putString(ARG_PRESELECTED_BUILDING, preselectedBuilding.trim());
+            fragment.setArguments(args);
+        }
+        return fragment;
+    }
 
     private String selectedBuilding = null;
     private String selectedBlock = null;
@@ -62,6 +81,28 @@ public class ReportIncidentScreen extends Fragment {
     private int selectedFaultIndex = 0;
     private int attachedPhotoCount = 0;
     private boolean hasVoiceAttached = false;
+    private final List<Uri> capturedPhotoUris = new ArrayList<>();
+    private Uri pendingCameraUri = null;
+    private boolean replacingPrimaryPhoto = false;
+
+    private final ActivityResultLauncher<Uri> takePictureLauncher =
+            registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
+                if (!isAdded()) return;
+                if (Boolean.TRUE.equals(success) && pendingCameraUri != null) {
+                    onPhotoAcquired(pendingCameraUri);
+                } else {
+                    GlassBanner.show(getActivity(), "Camera capture cancelled");
+                }
+                pendingCameraUri = null;
+            });
+
+    private final ActivityResultLauncher<String> pickGalleryLauncher =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (!isAdded()) return;
+                if (uri != null) {
+                    onPhotoAcquired(uri);
+                }
+            });
 
     private TextView tvLocationSource;
     private TextView tvFacilityName;
@@ -188,10 +229,10 @@ public class ReportIncidentScreen extends Fragment {
             });
         }
 
-        // Step 2: Capture Photo -> Auto-Run AI Triage (FR2.2 + FR3.1-3.3)
+        // Step 2: Capture / Pick Photo -> Auto-Run AI Triage (FR2.2 + FR3.1-3.3)
         if (cardPhoto != null) {
             UiMotion.attachSpringPress(cardPhoto);
-            cardPhoto.setOnClickListener(v -> runAiPhotoCaptureAndTriage());
+            cardPhoto.setOnClickListener(v -> openPhotoSourcePicker(attachedPhotoCount > 0));
         }
 
         // Optional Voice Note toggle (FR2.2)
@@ -213,6 +254,13 @@ public class ReportIncidentScreen extends Fragment {
         if (btnSubmit != null) {
             UiMotion.attachSpringPress(btnSubmit);
             btnSubmit.setOnClickListener(v -> handleSubmitClick());
+        }
+
+        if (getArguments() != null && selectedBuilding == null) {
+            String pre = getArguments().getString(ARG_PRESELECTED_BUILDING, null);
+            if (pre != null && !pre.isEmpty()) {
+                selectedBuilding = pre;
+            }
         }
 
         updateLocationViews(false);
@@ -284,6 +332,7 @@ public class ReportIncidentScreen extends Fragment {
                 severity,
                 severityScore,
                 urgent,
+                findFirstRealPhotoUri(),
                 new DataManager.OnSubmitCallback() {
                     @Override
                     public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
@@ -340,25 +389,87 @@ public class ReportIncidentScreen extends Fragment {
         return 3;
     }
 
+    @Nullable
+    private Uri findFirstRealPhotoUri() {
+        for (Uri uri : capturedPhotoUris) {
+            if (uri != null) return uri;
+        }
+        return null;
+    }
+
+    private void openPhotoSourcePicker(boolean replacePrimary) {
+        replacingPrimaryPhoto = replacePrimary;
+        showLocationPicker("Attach Incident Photo", PHOTO_SOURCES, null, choice -> {
+            if ("Take Photo with Camera".equals(choice)) {
+                launchCameraCapture();
+            } else if ("Choose Photo from Gallery".equals(choice)) {
+                pickGalleryLauncher.launch("image/*");
+            } else {
+                onPhotoAcquired(null); // Demo sample art
+            }
+        });
+    }
+
+    private void launchCameraCapture() {
+        if (!isAdded()) return;
+        try {
+            File dir = new File(requireContext().getCacheDir(), "incident_photos");
+            if (!dir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+            }
+            File photoFile = new File(dir, "incident_" + System.currentTimeMillis() + ".jpg");
+            pendingCameraUri = FileProvider.getUriForFile(
+                    requireContext(),
+                    requireContext().getPackageName() + ".fileprovider",
+                    photoFile);
+            takePictureLauncher.launch(pendingCameraUri);
+        } catch (Exception e) {
+            GlassBanner.show(getActivity(), "Camera unavailable • Using sample photo");
+            onPhotoAcquired(null);
+        }
+    }
+
+    private void onPhotoAcquired(@Nullable Uri uri) {
+        if (replacingPrimaryPhoto && !capturedPhotoUris.isEmpty()) {
+            capturedPhotoUris.set(0, uri);
+        } else if (capturedPhotoUris.size() < MAX_PHOTOS) {
+            capturedPhotoUris.add(uri);
+        }
+        attachedPhotoCount = capturedPhotoUris.size();
+        runAiPhotoCaptureAndTriage();
+    }
+
     private void runAiPhotoCaptureAndTriage() {
         if (tvAiPrediction != null) {
             tvAiPrediction.setText("Analyzing with Gemini Vision...");
         }
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (!isAdded()) return;
-            if (attachedPhotoCount == 0) {
-                attachedPhotoCount = 1;
+            if (capturedPhotoUris.isEmpty()) {
+                capturedPhotoUris.add(null);
             }
+            attachedPhotoCount = capturedPhotoUris.size();
             showCapturedPhotoUi();
             applyFaultSelection(selectedFaultIndex, true);
             GlassBanner.show(getActivity(), "AI Triage Complete • Severity Verified");
-        }, 500);
+        }, 450);
     }
 
     private void showCapturedPhotoUi() {
-        boolean hasPhotos = attachedPhotoCount > 0;
+        boolean hasPhotos = !capturedPhotoUris.isEmpty();
+        attachedPhotoCount = capturedPhotoUris.size();
         if (ivIncidentPhoto != null) {
-            ivIncidentPhoto.setImageResource(hasPhotos ? R.drawable.bg_before_leak_art : 0);
+            if (hasPhotos) {
+                Uri primary = capturedPhotoUris.get(0);
+                if (primary != null) {
+                    ivIncidentPhoto.setImageURI(primary);
+                } else {
+                    ivIncidentPhoto.setImageResource(R.drawable.bg_before_leak_art);
+                }
+            } else {
+                ivIncidentPhoto.setImageDrawable(null);
+            }
         }
         if (containerCameraPrompt != null) {
             containerCameraPrompt.setVisibility(hasPhotos ? View.GONE : View.VISIBLE);
@@ -401,8 +512,10 @@ public class ReportIncidentScreen extends Fragment {
         int strokeColor = ContextCompat.getColor(requireContext(), R.color.glass_card_stroke);
         int pillBlueBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
 
-        for (int i = 0; i < attachedPhotoCount; i++) {
+        for (int i = 0; i < capturedPhotoUris.size(); i++) {
+            final int idx = i;
             final int photoIndex = i + 1;
+            final Uri photoUri = capturedPhotoUris.get(i);
             MaterialCardView thumbCard = new MaterialCardView(requireContext());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(74), dp(64));
             lp.setMarginEnd(dp(8));
@@ -415,7 +528,11 @@ public class ReportIncidentScreen extends Fragment {
             FrameLayout frame = new FrameLayout(requireContext());
             ImageView iv = new ImageView(requireContext());
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setImageResource(R.drawable.bg_before_leak_art);
+            if (photoUri != null) {
+                iv.setImageURI(photoUri);
+            } else {
+                iv.setImageResource(R.drawable.bg_before_leak_art);
+            }
             frame.addView(iv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -443,7 +560,10 @@ public class ReportIncidentScreen extends Fragment {
             FrameLayout.LayoutParams rmLp = new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP | Gravity.END);
             frame.addView(btnRemove, rmLp);
             btnRemove.setOnClickListener(v -> {
-                attachedPhotoCount = Math.max(0, attachedPhotoCount - 1);
+                if (idx >= 0 && idx < capturedPhotoUris.size()) {
+                    capturedPhotoUris.remove(idx);
+                }
+                attachedPhotoCount = capturedPhotoUris.size();
                 showCapturedPhotoUi();
                 if (attachedPhotoCount > 0) {
                     applyFaultSelection(selectedFaultIndex, false);
@@ -455,7 +575,7 @@ public class ReportIncidentScreen extends Fragment {
         }
 
         // "+ Add Photo" tile when below MAX_PHOTOS
-        if (attachedPhotoCount < MAX_PHOTOS) {
+        if (capturedPhotoUris.size() < MAX_PHOTOS) {
             MaterialCardView addCard = new MaterialCardView(requireContext());
             LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(dp(116), dp(64));
             addCard.setLayoutParams(addLp);
@@ -466,7 +586,7 @@ public class ReportIncidentScreen extends Fragment {
             addCard.setStrokeWidth(dp(1));
 
             TextView tvAdd = new TextView(requireContext());
-            tvAdd.setText("+ Add Photo (" + attachedPhotoCount + "/" + MAX_PHOTOS + ")");
+            tvAdd.setText("+ Add Photo (" + capturedPhotoUris.size() + "/" + MAX_PHOTOS + ")");
             tvAdd.setGravity(Gravity.CENTER);
             tvAdd.setTextColor(primary);
             tvAdd.setTextSize(11f);
@@ -475,14 +595,7 @@ public class ReportIncidentScreen extends Fragment {
             addCard.addView(tvAdd);
 
             UiMotion.attachSpringPress(addCard);
-            addCard.setOnClickListener(v -> {
-                if (attachedPhotoCount < MAX_PHOTOS) {
-                    attachedPhotoCount++;
-                    renderPhotoStrip();
-                    applyFaultSelection(selectedFaultIndex, false);
-                    GlassBanner.show(getActivity(), "Added photo " + attachedPhotoCount + " of " + MAX_PHOTOS);
-                }
-            });
+            addCard.setOnClickListener(v -> openPhotoSourcePicker(false));
             llPhotoStrip.addView(addCard);
         }
     }
@@ -751,6 +864,10 @@ public class ReportIncidentScreen extends Fragment {
         selectedStall = emptyToNull(prefs.getString(KEY_STALL, ""));
         selectedFaultIndex = prefs.getInt(KEY_FAULT_INDEX, 0);
         attachedPhotoCount = Math.max(1, prefs.getInt(KEY_PHOTO_COUNT, 1));
+        capturedPhotoUris.clear();
+        for (int i = 0; i < Math.min(attachedPhotoCount, MAX_PHOTOS); i++) {
+            capturedPhotoUris.add(null);
+        }
         String savedCustom = prefs.getString(KEY_CUSTOM_ISSUE, "");
         String savedNotes = prefs.getString(KEY_NOTES, "");
 

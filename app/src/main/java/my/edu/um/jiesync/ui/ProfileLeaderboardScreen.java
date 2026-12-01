@@ -54,12 +54,15 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
     private LinearLayout llRecentReportsContainer;
     private View btnSeeAllReports;
 
-    private View cardMilestoneWater;
+    private MaterialCardView cardMilestoneWater;
     private TextView tvMilestoneWaterSub;
-    private View cardMilestoneReporter;
+    private ProgressBar progressBadgeFirst;
+    private MaterialCardView cardMilestoneReporter;
     private TextView tvMilestoneReporterSub;
-    private View cardMilestoneVerifier;
+    private ProgressBar progressBadgeReporter;
+    private MaterialCardView cardMilestoneVerifier;
     private TextView tvMilestoneVerifierSub;
+    private ProgressBar progressBadgeWater;
 
     private MaterialButton tabActivity;
     private MaterialButton tabLeaderboard;
@@ -121,8 +124,19 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
             });
         }
 
-        UiMotion.attachSpringPress(btnSignOut, tabActivity, tabLeaderboard);
+        UiMotion.attachSpringPress(btnSignOut, tabActivity, tabLeaderboard,
+                cardMilestoneWater, cardMilestoneReporter, cardMilestoneVerifier);
         UiMotion.playSubtleEntrance(view.findViewById(R.id.profile_content_root));
+
+        if (cardMilestoneWater != null) {
+            cardMilestoneWater.setOnClickListener(v -> openBadgeDetail(0));
+        }
+        if (cardMilestoneReporter != null) {
+            cardMilestoneReporter.setOnClickListener(v -> openBadgeDetail(1));
+        }
+        if (cardMilestoneVerifier != null) {
+            cardMilestoneVerifier.setOnClickListener(v -> openBadgeDetail(2));
+        }
 
         // Top-right Sign Out (signs out of Firebase Auth & clears JieSyncSession)
         if (btnSignOut != null) {
@@ -176,10 +190,13 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
 
         cardMilestoneWater = view.findViewById(R.id.card_milestone_water);
         tvMilestoneWaterSub = view.findViewById(R.id.tv_milestone_water_sub);
+        progressBadgeFirst = view.findViewById(R.id.progress_badge_first);
         cardMilestoneReporter = view.findViewById(R.id.card_milestone_reporter);
         tvMilestoneReporterSub = view.findViewById(R.id.tv_milestone_reporter_sub);
+        progressBadgeReporter = view.findViewById(R.id.progress_badge_reporter);
         cardMilestoneVerifier = view.findViewById(R.id.card_milestone_verifier);
         tvMilestoneVerifierSub = view.findViewById(R.id.tv_milestone_verifier_sub);
+        progressBadgeWater = view.findViewById(R.id.progress_badge_water);
 
         tabActivity = view.findViewById(R.id.tab_achievements);
         tabLeaderboard = view.findViewById(R.id.tab_leaderboard);
@@ -370,32 +387,234 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
     }
 
     private void renderMilestonesSummary(UserProfile user, int reportsCount) {
-        double water = user.getWaterSavedLiters();
-        int verifications = user.getVerificationsCount();
+        int waterInt = (int) Math.round(user.getWaterSavedLiters());
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int amber = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
+        int defaultStroke = ContextCompat.getColor(requireContext(), R.color.glass_card_stroke);
+        int secondaryText = resolveThemeColor(android.R.attr.textColorSecondary);
 
-        boolean waterEarned = water >= 1000.0;
-        if (cardMilestoneWater != null) cardMilestoneWater.setAlpha(waterEarned ? 1f : 0.58f);
+        // Badge 1: First Drop (1 report)
+        boolean firstEarned = reportsCount >= 1;
+        if (cardMilestoneWater != null) {
+            cardMilestoneWater.setAlpha(1f);
+            cardMilestoneWater.setStrokeColor(firstEarned ? emerald : defaultStroke);
+            cardMilestoneWater.setStrokeWidth(dp(firstEarned ? 2 : 1));
+        }
         if (tvMilestoneWaterSub != null) {
-            tvMilestoneWaterSub.setText(waterEarned
-                    ? "Unlocked ✓"
-                    : WaterSavingsCalculator.formatWaterSaved(water) + " / 1 kL");
+            tvMilestoneWaterSub.setText(firstEarned ? "Earned ✓" : reportsCount + " / 1 report");
+            tvMilestoneWaterSub.setTextColor(firstEarned ? emerald : secondaryText);
+        }
+        if (progressBadgeFirst != null) {
+            progressBadgeFirst.setMax(1);
+            progressBadgeFirst.setProgress(Math.min(1, reportsCount));
         }
 
-        boolean reporterEarned = reportsCount >= 10;
-        if (cardMilestoneReporter != null) cardMilestoneReporter.setAlpha(reporterEarned ? 1f : 0.58f);
+        // Badge 2: Quick Reporter (5 reports)
+        boolean reporterEarned = reportsCount >= 5;
+        if (cardMilestoneReporter != null) {
+            cardMilestoneReporter.setAlpha(1f);
+            cardMilestoneReporter.setStrokeColor(reporterEarned ? primary : defaultStroke);
+            cardMilestoneReporter.setStrokeWidth(dp(reporterEarned ? 2 : 1));
+        }
         if (tvMilestoneReporterSub != null) {
-            tvMilestoneReporterSub.setText(reporterEarned
-                    ? "Unlocked ✓"
-                    : reportsCount + " / 10 reports");
+            tvMilestoneReporterSub.setText(reporterEarned ? "Earned ✓" : reportsCount + " / 5 reports");
+            tvMilestoneReporterSub.setTextColor(reporterEarned ? primary : secondaryText);
+        }
+        if (progressBadgeReporter != null) {
+            progressBadgeReporter.setMax(5);
+            progressBadgeReporter.setProgress(Math.min(5, reportsCount));
         }
 
-        boolean verifierEarned = verifications >= 15;
-        if (cardMilestoneVerifier != null) cardMilestoneVerifier.setAlpha(verifierEarned ? 1f : 0.58f);
-        if (tvMilestoneVerifierSub != null) {
-            tvMilestoneVerifierSub.setText(verifierEarned
-                    ? "Unlocked ✓"
-                    : verifications + " / 15 verified");
+        // Badge 3: Water Saver (500 L)
+        boolean waterEarned = waterInt >= 500;
+        if (cardMilestoneVerifier != null) {
+            cardMilestoneVerifier.setAlpha(1f);
+            cardMilestoneVerifier.setStrokeColor(waterEarned ? amber : defaultStroke);
+            cardMilestoneVerifier.setStrokeWidth(dp(waterEarned ? 2 : 1));
         }
+        if (tvMilestoneVerifierSub != null) {
+            tvMilestoneVerifierSub.setText(waterEarned ? "Earned ✓" : WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 500 L");
+            tvMilestoneVerifierSub.setTextColor(waterEarned ? amber : secondaryText);
+        }
+        if (progressBadgeWater != null) {
+            progressBadgeWater.setMax(500);
+            progressBadgeWater.setProgress(Math.min(500, waterInt));
+        }
+    }
+
+    private void openBadgeDetail(int badgeIndex) {
+        if (!isAdded() || getActivity() == null) return;
+        DataManager dm = DataManager.getInstance();
+        UserProfile user = dm.getCurrentUser();
+        if (user == null) return;
+
+        int reports = Math.max(user.getReportsCount(), dm.getUserSubmissions().size());
+        int waterInt = (int) Math.round(user.getWaterSavedLiters());
+
+        String title, subtitle, reward, progressText;
+        int iconRes, tintColor, bgColor, current, target;
+        if (badgeIndex == 0) {
+            title = "First Drop";
+            subtitle = "Submit your very first UM restroom report to kick-start campus water conservation.";
+            reward = "+25 Bonus XP Badge";
+            iconRes = R.drawable.ic_badge_water;
+            tintColor = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+            bgColor = ContextCompat.getColor(requireContext(), R.color.pill_emerald_bg);
+            current = reports;
+            target = 1;
+            progressText = reports + " / 1 report";
+        } else if (badgeIndex == 1) {
+            title = "Quick Reporter";
+            subtitle = "Flag 5 UM restroom issues so JPPHB contractors can resolve leaks before water is wasted.";
+            reward = "+50 Bonus XP Badge";
+            iconRes = R.drawable.ic_badge_bolt;
+            tintColor = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+            bgColor = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+            current = reports;
+            target = 5;
+            progressText = reports + " / 5 reports";
+        } else {
+            title = "Water Saver";
+            subtitle = "Help prevent 500 L+ of clean water loss across Universiti Malaya hostels and faculties.";
+            reward = "+100 Bonus XP Badge";
+            iconRes = R.drawable.ic_badge_verified;
+            tintColor = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
+            bgColor = ContextCompat.getColor(requireContext(), R.color.pill_amber_bg);
+            current = waterInt;
+            target = 500;
+            progressText = WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 500 L";
+        }
+
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+        final String tag = "jiesync_badge_detail";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(tag);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(24));
+
+        View scrim = new View(requireContext());
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
+        scrim.setAlpha(0f);
+        overlay.addView(scrim);
+
+        LinearLayout sheet = new LinearLayout(requireContext());
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(12), dp(24), dp(12), dp(22));
+        sheet.setLayoutParams(sheetParams);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setGravity(Gravity.CENTER_HORIZONTAL);
+        sheet.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        sheet.setPadding(dp(24), dp(14), dp(24), dp(22));
+        sheet.setClickable(true);
+        sheet.setTranslationY(dp(300));
+        sheet.setAlpha(0f);
+
+        Runnable dismiss = () -> {
+            scrim.animate().alpha(0f).setDuration(180).start();
+            sheet.animate().translationY(dp(280)).alpha(0f).setDuration(200)
+                    .setInterpolator(new AccelerateInterpolator(1.6f))
+                    .withEndAction(() -> contentRoot.removeView(overlay))
+                    .start();
+        };
+
+        View handle = new View(requireContext());
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        handleLp.bottomMargin = dp(18);
+        handle.setLayoutParams(handleLp);
+        handle.setBackgroundColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        handle.setAlpha(0.35f);
+        sheet.addView(handle);
+
+        MaterialCardView medal = new MaterialCardView(requireContext());
+        medal.setLayoutParams(new LinearLayout.LayoutParams(dp(76), dp(76)));
+        medal.setCardBackgroundColor(bgColor);
+        medal.setRadius(dp(38));
+        medal.setCardElevation(dp(4));
+        medal.setStrokeColor(tintColor);
+        medal.setStrokeWidth(dp(2));
+        android.widget.ImageView iv = new android.widget.ImageView(requireContext());
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER);
+        iv.setLayoutParams(ivLp);
+        iv.setImageResource(iconRes);
+        iv.setImageTintList(ColorStateList.valueOf(tintColor));
+        medal.addView(iv);
+        sheet.addView(medal);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(title);
+        tvTitle.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        tvTitle.setTextSize(20f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setPadding(0, dp(14), 0, dp(4));
+        sheet.addView(tvTitle);
+
+        TextView tvReward = new TextView(requireContext());
+        boolean earned = current >= target;
+        tvReward.setText(earned ? "Unlocked • " + reward : reward);
+        tvReward.setTextColor(tintColor);
+        tvReward.setTextSize(12.5f);
+        tvReward.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvReward);
+
+        TextView tvDesc = new TextView(requireContext());
+        tvDesc.setText(subtitle);
+        tvDesc.setGravity(Gravity.CENTER);
+        tvDesc.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        tvDesc.setTextSize(13f);
+        tvDesc.setPadding(dp(8), dp(10), dp(8), dp(14));
+        sheet.addView(tvDesc);
+
+        ProgressBar bar = new ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        bar.setLayoutParams(barLp);
+        bar.setMax(target);
+        bar.setProgress(Math.min(current, target));
+        bar.setProgressDrawable(ContextCompat.getDrawable(requireContext(), R.drawable.bg_ios_progress));
+        sheet.addView(bar);
+
+        TextView tvProg = new TextView(requireContext());
+        tvProg.setText(earned ? "Badge Completed ✓" : "Progress: " + progressText);
+        tvProg.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        tvProg.setTextSize(12f);
+        tvProg.setTypeface(null, Typeface.BOLD);
+        tvProg.setPadding(0, dp(6), 0, dp(16));
+        sheet.addView(tvProg);
+
+        MaterialButton btnAction = new MaterialButton(requireContext());
+        btnAction.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        btnAction.setText(earned ? "Awesome!" : "Report an Issue to Earn");
+        btnAction.setAllCaps(false);
+        btnAction.setTextColor(Color.WHITE);
+        btnAction.setTextSize(14.5f);
+        btnAction.setTypeface(null, Typeface.BOLD);
+        btnAction.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.emerald_green)));
+        btnAction.setCornerRadius(dp(15));
+        btnAction.setOnClickListener(v -> {
+            dismiss.run();
+            if (!earned && getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).loadFragment(new ReportIncidentScreen());
+            }
+        });
+        sheet.addView(btnAction);
+
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+
+        scrim.animate().alpha(1f).setDuration(200).start();
+        sheet.animate().translationY(0f).alpha(1f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
     }
 
     private void bindAllReportsSheet(View sheet) {

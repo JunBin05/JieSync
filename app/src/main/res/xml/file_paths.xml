@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Where the camera app may save proof-of-repair photos (shared via FileProvider). -->
+<!-- Where the camera app may save incident and proof-of-repair photos (shared via FileProvider). -->
 <paths>
     <cache-path
         name="proof_photos"
         path="proof_photos/" />
+    <cache-path
+        name="incident_photos"
+        path="incident_photos/" />
 </paths>

@@ -436,7 +436,7 @@
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
                     android:letterSpacing="-0.015"
-                    android:text="My Milestones"
+                    android:text="SDG 6 Badges"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="17sp"
                     android:textStyle="bold" />
@@ -465,39 +465,43 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
 
-                <!-- Milestone 1: Water Saver -->
+                <!-- Badge 1: First Drop (Starter Achievable Badge) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_milestone_water"
                     android:layout_width="0dp"
-                    android:layout_height="130dp"
+                    android:layout_height="152dp"
                     android:layout_marginEnd="5dp"
                     android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
                     app:cardBackgroundColor="@color/glass_card_fill"
-                    app:cardCornerRadius="20dp"
+                    app:cardCornerRadius="22dp"
                     app:cardElevation="3dp"
                     app:strokeColor="@color/glass_card_stroke"
-                    app:strokeWidth="1dp">
+                    app:strokeWidth="1.2dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="10dp">
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="12dp">
 
                         <com.google.android.material.card.MaterialCardView
-                            android:layout_width="42dp"
-                            android:layout_height="42dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
                             app:cardBackgroundColor="@color/pill_emerald_bg"
-                            app:cardCornerRadius="14dp"
+                            app:cardCornerRadius="24dp"
                             app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
+                            app:strokeColor="@color/emerald_green"
+                            app:strokeWidth="1.5dp">
 
                             <ImageView
-                                android:layout_width="22dp"
-                                android:layout_height="22dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
-                                android:contentDescription="Water Saver"
+                                android:contentDescription="First Drop"
                                 android:src="@drawable/ic_badge_water"
                                 app:tint="@color/emerald_green" />
                         </com.google.android.material.card.MaterialCardView>
@@ -507,7 +511,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:gravity="center"
-                            android:text="Water Saver"
+                            android:maxLines="1"
+                            android:text="First Drop"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -518,43 +523,58 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:gravity="center"
-                            android:text="0 / 1,000 L"
+                            android:text="0 / 1 report"
                             android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="10sp" />
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <ProgressBar
+                            android:id="@+id/progress_badge_first"
+                            style="@android:style/Widget.ProgressBar.Horizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_marginTop="8dp"
+                            android:max="1"
+                            android:progress="0"
+                            android:progressDrawable="@drawable/bg_ios_progress" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Milestone 2: Quick Reporter -->
+                <!-- Badge 2: Quick Reporter -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_milestone_reporter"
                     android:layout_width="0dp"
-                    android:layout_height="130dp"
+                    android:layout_height="152dp"
                     android:layout_marginHorizontal="3dp"
                     android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
                     app:cardBackgroundColor="@color/glass_card_fill"
-                    app:cardCornerRadius="20dp"
+                    app:cardCornerRadius="22dp"
                     app:cardElevation="3dp"
                     app:strokeColor="@color/glass_card_stroke"
-                    app:strokeWidth="1dp">
+                    app:strokeWidth="1.2dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="10dp">
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="12dp">
 
                         <com.google.android.material.card.MaterialCardView
-                            android:layout_width="42dp"
-                            android:layout_height="42dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
                             app:cardBackgroundColor="@color/pill_blue_bg"
-                            app:cardCornerRadius="14dp"
+                            app:cardCornerRadius="24dp"
                             app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
+                            app:strokeColor="?attr/colorPrimary"
+                            app:strokeWidth="1.5dp">
 
                             <ImageView
-                                android:layout_width="22dp"
-                                android:layout_height="22dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="Quick Reporter"
                                 android:src="@drawable/ic_badge_bolt"
@@ -566,6 +586,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:gravity="center"
+                            android:maxLines="1"
                             android:text="Quick Reporter"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="12sp"
@@ -577,45 +598,60 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:gravity="center"
-                            android:text="0 / 10 reports"
+                            android:text="0 / 5 reports"
                             android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="10sp" />
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <ProgressBar
+                            android:id="@+id/progress_badge_reporter"
+                            style="@android:style/Widget.ProgressBar.Horizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_marginTop="8dp"
+                            android:max="5"
+                            android:progress="0"
+                            android:progressDrawable="@drawable/bg_ios_progress" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Milestone 3: Fix Verifier -->
+                <!-- Badge 3: Water Saver -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_milestone_verifier"
                     android:layout_width="0dp"
-                    android:layout_height="130dp"
+                    android:layout_height="152dp"
                     android:layout_marginStart="5dp"
                     android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
                     app:cardBackgroundColor="@color/glass_card_fill"
-                    app:cardCornerRadius="20dp"
+                    app:cardCornerRadius="22dp"
                     app:cardElevation="3dp"
                     app:strokeColor="@color/glass_card_stroke"
-                    app:strokeWidth="1dp">
+                    app:strokeWidth="1.2dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="10dp">
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="12dp">
 
                         <com.google.android.material.card.MaterialCardView
-                            android:layout_width="42dp"
-                            android:layout_height="42dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
                             app:cardBackgroundColor="@color/pill_amber_bg"
-                            app:cardCornerRadius="14dp"
+                            app:cardCornerRadius="24dp"
                             app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
+                            app:strokeColor="@color/pill_amber_text"
+                            app:strokeWidth="1.5dp">
 
                             <ImageView
-                                android:layout_width="22dp"
-                                android:layout_height="22dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:layout_gravity="center"
-                                android:contentDescription="Fix Verifier"
+                                android:contentDescription="Water Saver"
                                 android:src="@drawable/ic_badge_verified"
                                 app:tint="@color/pill_amber_text" />
                         </com.google.android.material.card.MaterialCardView>
@@ -625,7 +661,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:gravity="center"
-                            android:text="Fix Verifier"
+                            android:maxLines="1"
+                            android:text="Water Saver"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -636,9 +673,20 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:gravity="center"
-                            android:text="0 / 15 verified"
+                            android:text="0 / 500 L"
                             android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="10sp" />
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <ProgressBar
+                            android:id="@+id/progress_badge_water"
+                            style="@android:style/Widget.ProgressBar.Horizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_marginTop="8dp"
+                            android:max="500"
+                            android:progress="0"
+                            android:progressDrawable="@drawable/bg_ios_progress" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

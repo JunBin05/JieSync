@@ -2,6 +2,9 @@ package my.edu.um.jiesync.data;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.format.DateUtils;
 import android.util.Log;
 
@@ -16,6 +19,9 @@ import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.SetOptions;
+import com.google.firebase.storage.FirebaseStorage;
+import com.google.firebase.storage.StorageMetadata;
+import com.google.firebase.storage.StorageReference;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import my.edu.um.jiesync.model.LeaderboardEntry;
 import my.edu.um.jiesync.model.RestroomFacility;
@@ -32,6 +40,7 @@ import my.edu.um.jiesync.model.UserProfile;
 import my.edu.um.jiesync.model.UserSubmission;
 import my.edu.um.jiesync.model.WaterSavingsCalculator;
 import my.edu.um.jiesync.ui.LoginScreen;
+import my.edu.um.jiesync.util.ImageCompressor;
 
 /**
  * Live Firestore-backed DataManager for UM JieSync.
@@ -64,6 +73,9 @@ public class DataManager {
 
     private final List<OnDataChangeListener> listeners = new ArrayList<>();
     private final FirebaseFirestore db = FirebaseFirestore.getInstance();
+    private final FirebaseStorage storage = FirebaseStorage.getInstance();
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private ListenerRegistration userProfileListener;
     private ListenerRegistration leaderboardListener;
@@ -607,8 +619,24 @@ public class DataManager {
         return rawZone;
     }
 
+    public void submitIncidentReport(@NonNull Context context,
+                                     @NonNull String zone,
+                                     @NonNull String block,
+                                     @NonNull String floor,
+                                     @NonNull String stallId,
+                                     @NonNull String issueType,
+                                     @NonNull String description,
+                                     @NonNull String severity,
+                                     int severityScore,
+                                     boolean urgentDispatch,
+                                     @Nullable OnSubmitCallback callback) {
+        submitIncidentReport(context, zone, block, floor, stallId, issueType, description,
+                severity, severityScore, urgentDispatch, null, callback);
+    }
+
     /**
-     * Submits a real restroom incident report to Firestore `tickets` (Kean Hong's schema)
+     * Submits a real restroom incident report to Firestore `tickets` (Kean Hong's schema),
+     * optionally compresses and uploads the primary incident photo to Cloud Storage,
      * and atomically increments the reporter's `reportsCount`, `xp`, and `waterSavedLiters`.
      */
     public void submitIncidentReport(@NonNull Context context,
@@ -621,6 +649,7 @@ public class DataManager {
                                      @NonNull String severity,
                                      int severityScore,
                                      boolean urgentDispatch,
+                                     @Nullable Uri primaryPhotoUri,
                                      @Nullable OnSubmitCallback callback) {
         ensureListening(context);
 
@@ -631,6 +660,55 @@ public class DataManager {
             return;
         }
 
+        if (primaryPhotoUri != null) {
+            Context appCtx = context.getApplicationContext();
+            ioExecutor.execute(() -> {
+                try {
+                    byte[] jpeg = ImageCompressor.compressForUpload(appCtx.getContentResolver(), primaryPhotoUri);
+                    String path = "incident_photos/" + uid + "/" + System.currentTimeMillis() + ".jpg";
+                    StorageReference ref = storage.getReference().child(path);
+                    StorageMetadata meta = new StorageMetadata.Builder().setContentType("image/jpeg").build();
+                    ref.putBytes(jpeg, meta)
+                            .continueWithTask(task -> {
+                                if (!task.isSuccessful()) throw task.getException();
+                                return ref.getDownloadUrl();
+                            })
+                            .addOnSuccessListener(downloadUri -> writeIncidentTicketToFirestore(
+                                    uid, zone, block, floor, stallId, issueType, description,
+                                    severity, severityScore, urgentDispatch,
+                                    downloadUri != null ? downloadUri.toString() : "", callback))
+                            .addOnFailureListener(e -> {
+                                Log.w(TAG, "Photo upload skipped, saving ticket directly: " + e.getMessage());
+                                writeIncidentTicketToFirestore(
+                                        uid, zone, block, floor, stallId, issueType, description,
+                                        severity, severityScore, urgentDispatch, "", callback);
+                            });
+                } catch (Exception e) {
+                    Log.w(TAG, "Photo compression failed, saving ticket without photoUrl: " + e.getMessage());
+                    mainHandler.post(() -> writeIncidentTicketToFirestore(
+                            uid, zone, block, floor, stallId, issueType, description,
+                            severity, severityScore, urgentDispatch, "", callback));
+                }
+            });
+        } else {
+            writeIncidentTicketToFirestore(
+                    uid, zone, block, floor, stallId, issueType, description,
+                    severity, severityScore, urgentDispatch, "", callback);
+        }
+    }
+
+    private void writeIncidentTicketToFirestore(String uid,
+                                                String zone,
+                                                String block,
+                                                String floor,
+                                                String stallId,
+                                                String issueType,
+                                                String description,
+                                                String severity,
+                                                int severityScore,
+                                                boolean urgentDispatch,
+                                                String photoUrl,
+                                                @Nullable OnSubmitCallback callback) {
         double flowRateLpm = urgentDispatch ? 1.5 : (severityScore >= 4 ? 0.8 : 0.2);
         double hoursSaved = urgentDispatch ? 2.0 : (severityScore >= 4 ? 1.5 : 1.0);
         double estimatedWaterSaved = WaterSavingsCalculator.calculateWaterSavedLiters(flowRateLpm, hoursSaved);
@@ -650,7 +728,7 @@ public class DataManager {
         ticketData.put("stallId", stallId);
         ticketData.put("issueType", issueType);
         ticketData.put("description", description);
-        ticketData.put("photoUrl", "");
+        ticketData.put("photoUrl", photoUrl != null ? photoUrl : "");
         ticketData.put("severity", severity);
         ticketData.put("severityScore", severityScore);
         ticketData.put("urgentDispatch", urgentDispatch);
