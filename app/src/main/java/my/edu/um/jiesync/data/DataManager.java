@@ -57,6 +57,11 @@ public class DataManager {
         void onFailure(String errorMessage);
     }
 
+    public interface OnVerifyCallback {
+        void onSuccess(boolean confirmed, int xpAwarded);
+        void onFailure(String errorMessage);
+    }
+
     private final List<OnDataChangeListener> listeners = new ArrayList<>();
     private final FirebaseFirestore db = FirebaseFirestore.getInstance();
 
@@ -74,6 +79,7 @@ public class DataManager {
     private final List<LeaderboardEntry> hostelEntries = new ArrayList<>();
     private final List<LeaderboardEntry> facultyEntries = new ArrayList<>();
     private final List<UserSubmission> userSubmissions = new ArrayList<>();
+    private final List<Ticket> allTickets = new ArrayList<>();
 
     private Context appContext;
 
@@ -133,6 +139,9 @@ public class DataManager {
         detachListenersOnly();
         listeningUid = uid;
 
+        // Idempotently seed realistic UM community profiles & tickets if Firestore is empty
+        UmDemoSeeder.seedIfNeeded(db);
+
         // 1. Live current user profile: users/{uid}
         userProfileListener = db.collection(COLLECTION_USERS).document(uid)
                 .addSnapshotListener((snapshot, error) -> {
@@ -169,6 +178,7 @@ public class DataManager {
                     }
                     if (querySnapshot != null) {
                         List<DocumentSnapshot> docs = querySnapshot.getDocuments();
+                        rebuildAllTickets(docs);
                         rebuildUserSubmissions(docs, listeningUid);
                         rebuildFacilitiesFromTickets(docs);
                         notifyListeners();
@@ -185,6 +195,7 @@ public class DataManager {
         hostelEntries.clear();
         facultyEntries.clear();
         userSubmissions.clear();
+        allTickets.clear();
         currentUser = new UserProfile("", "UM Resident", "", "STUDENT", "", "", "", 0, 0.0, 0, 0);
         rebuildFacilitiesFromTickets(Collections.emptyList());
         notifyListeners();
@@ -265,8 +276,9 @@ public class DataManager {
         List<UserProfile> profiles = new ArrayList<>();
         for (DocumentSnapshot doc : userDocs) {
             UserProfile p = parseUserProfile(doc, doc.getId());
-            // Rank UM Residents (Students) on community leaderboards
-            if (!LoginScreen.ROLE_STAFF.equalsIgnoreCase(p.getRole())) {
+            // Rank UM Residents (Students) only — exclude Staff and System Admin accounts
+            if (!LoginScreen.ROLE_STAFF.equalsIgnoreCase(p.getRole())
+                    && !LoginScreen.ROLE_ADMIN.equalsIgnoreCase(p.getRole())) {
                 profiles.add(p);
             }
         }
@@ -354,6 +366,131 @@ public class DataManager {
                     i + 1, label, code, "FACULTY",
                     facultyXpMap.get(code)[0], facultyWaterMap.getOrDefault(code, 0.0), isMine));
         }
+    }
+
+    private void rebuildAllTickets(List<DocumentSnapshot> ticketDocs) {
+        allTickets.clear();
+        for (DocumentSnapshot doc : ticketDocs) {
+            Ticket t = new Ticket(doc.getId())
+                    .setReporterUid(getStr(doc, Ticket.FIELD_REPORTER_UID, ""))
+                    .setZone(getStr(doc, Ticket.FIELD_ZONE, ""))
+                    .setBlock(getStr(doc, Ticket.FIELD_BLOCK, ""))
+                    .setFloor(getStr(doc, Ticket.FIELD_FLOOR, ""))
+                    .setStallId(getStr(doc, Ticket.FIELD_STALL_ID, ""))
+                    .setIssueType(getStr(doc, Ticket.FIELD_ISSUE_TYPE, "Restroom Issue"))
+                    .setDescription(getStr(doc, Ticket.FIELD_DESCRIPTION, ""))
+                    .setPhotoUrl(getStr(doc, Ticket.FIELD_PHOTO_URL, ""))
+                    .setSeverity(Severity.resolve(getStr(doc, Ticket.FIELD_SEVERITY, "MEDIUM"), getInt(doc, Ticket.FIELD_SEVERITY_SCORE, 3)))
+                    .setSeverityScore(getInt(doc, Ticket.FIELD_SEVERITY_SCORE, 3))
+                    .setUrgentDispatch(Boolean.TRUE.equals(doc.getBoolean(Ticket.FIELD_URGENT_DISPATCH)))
+                    .setStatus(TicketStatus.fromValue(getStr(doc, Ticket.FIELD_STATUS, "REPORTED")))
+                    .setAssignedStaffUid(getStr(doc, Ticket.FIELD_ASSIGNED_STAFF_UID, ""))
+                    .setAssignedStaffName(getStr(doc, Ticket.FIELD_ASSIGNED_STAFF_NAME, ""))
+                    .setProofPhotoUrl(getStr(doc, Ticket.FIELD_PROOF_PHOTO_URL, ""));
+            Timestamp created = doc.getTimestamp(Ticket.FIELD_CREATED_AT);
+            Timestamp completed = doc.getTimestamp(Ticket.FIELD_COMPLETED_AT);
+            Timestamp resolved = doc.getTimestamp(Ticket.FIELD_RESOLVED_AT);
+            if (created != null) t.setCreatedAt(created.toDate());
+            if (completed != null) t.setCompletedAt(completed.toDate());
+            if (resolved != null) t.setResolvedAt(resolved.toDate());
+            allTickets.add(t);
+        }
+        allTickets.sort((a, b) -> {
+            long ta = a.getCreatedAt() != null ? a.getCreatedAt().getTime() : 0L;
+            long tb = b.getCreatedAt() != null ? b.getCreatedAt().getTime() : 0L;
+            return Long.compare(tb, ta);
+        });
+    }
+
+    public List<Ticket> getPendingVerificationTickets() {
+        List<Ticket> result = new ArrayList<>();
+        for (Ticket t : allTickets) {
+            if (t.getStatus() == TicketStatus.PENDING_VERIFICATION) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    public List<Ticket> getActiveTicketsForZone(String zoneTag) {
+        List<Ticket> result = new ArrayList<>();
+        if (zoneTag == null || zoneTag.isEmpty()) return result;
+        String target = normalizeZoneKey(zoneTag.toUpperCase(Locale.ROOT));
+        for (Ticket t : allTickets) {
+            if (t.getStatus() == TicketStatus.RESOLVED) continue;
+            String z = t.getZone() != null ? normalizeZoneKey(t.getZone().toUpperCase(Locale.ROOT)) : "";
+            if (target.equals(z)) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    @Nullable
+    public Ticket findTicketById(@Nullable String ticketId) {
+        if (ticketId == null || ticketId.isEmpty()) return null;
+        for (Ticket t : allTickets) {
+            if (ticketId.equals(t.getId())) return t;
+        }
+        return null;
+    }
+
+    /**
+     * Crowd verification (FR5.1): marks a PENDING_VERIFICATION ticket as RESOLVED (+5 XP)
+     * or reopens it to REPORTED with urgentDispatch=true if still broken.
+     */
+    public void verifyTicket(@NonNull Context context,
+                             @NonNull String ticketId,
+                             boolean confirmedFixed,
+                             @Nullable OnVerifyCallback callback) {
+        ensureListening(context);
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        String uid = (fbUser != null) ? fbUser.getUid() : LoginScreen.getCurrentUserId(context);
+        if (uid == null || uid.isEmpty()) {
+            if (callback != null) callback.onFailure("Please sign in first.");
+            return;
+        }
+
+        Timestamp now = Timestamp.now();
+        String newStatus = confirmedFixed ? TicketStatus.RESOLVED.name() : TicketStatus.REPORTED.name();
+
+        Map<String, Object> historyEntry = new HashMap<>();
+        historyEntry.put("status", newStatus);
+        historyEntry.put("changedBy", uid);
+        historyEntry.put("changedAt", now);
+
+        Map<String, Object> updates = new HashMap<>();
+        updates.put(Ticket.FIELD_STATUS, newStatus);
+        updates.put(Ticket.FIELD_UPDATED_AT, now);
+        updates.put(Ticket.FIELD_STATUS_HISTORY, FieldValue.arrayUnion(historyEntry));
+        if (confirmedFixed) {
+            updates.put(Ticket.FIELD_RESOLVED_AT, now);
+        } else {
+            updates.put(Ticket.FIELD_URGENT_DISPATCH, true);
+        }
+
+        db.collection(COLLECTION_TICKETS).document(ticketId)
+                .update(updates)
+                .addOnSuccessListener(unused -> {
+                    final int xpAward = confirmedFixed ? 5 : 0;
+                    if (confirmedFixed) {
+                        Map<String, Object> userUpdates = new HashMap<>();
+                        userUpdates.put(LoginScreen.KEY_VERIFICATIONS_COUNT, FieldValue.increment(1));
+                        userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
+                        userUpdates.put(LoginScreen.KEY_WATER_SAVED, FieldValue.increment(120.0));
+                        db.collection(COLLECTION_USERS).document(uid)
+                                .set(userUpdates, SetOptions.merge())
+                                .addOnFailureListener(e -> Log.w(TAG, "Failed updating verify XP: " + e.getMessage()));
+                    }
+                    if (callback != null) {
+                        callback.onSuccess(confirmedFixed, xpAward);
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    if (callback != null) {
+                        callback.onFailure(e.getLocalizedMessage() != null ? e.getLocalizedMessage() : "Could not update ticket.");
+                    }
+                });
     }
 
     private void rebuildUserSubmissions(List<DocumentSnapshot> ticketDocs, String myUid) {

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colours used only by the Operations Dispatch screen (Module 4), LIGHT mode.
+     Dark-mode versions are in values-night/colors_ops.xml.
+     Surfaces, outlines and normal text come from the app theme (Wuey Yong's
+     light/dark themes), so only status/severity colours live here.
+     Text/background pairs meet WCAG AA contrast (NFR 2). -->
+<resources>
+    <!-- Left stripe on each ticket card, by AI severity -->
+    <color name="ops_severity_critical">#DC2626</color>
+    <color name="ops_severity_high">#EA580C</color>
+    <color name="ops_severity_medium">#F59E0B</color>
+    <color name="ops_severity_low">#64748B</color>
+
+    <!-- Status pill (background / text) -->
+    <color name="ops_status_reported_bg">#FEE2E2</color>
+    <color name="ops_status_reported_text">#B91C1C</color>
+    <color name="ops_status_dispatched_bg">#FEF3C7</color>
+    <color name="ops_status_dispatched_text">#B45309</color>
+    <color name="ops_status_in_repair_bg">#DBEAFE</color>
+    <color name="ops_status_in_repair_text">#1D4ED8</color>
+    <color name="ops_status_pending_bg">#EDE9FE</color>
+    <color name="ops_status_pending_text">#6D28D9</color>
+    <color name="ops_status_resolved_bg">#D1FAE5</color>
+    <color name="ops_status_resolved_text">#047857</color>
+
+    <!-- Overdue / critical SLA text -->
+    <color name="ops_alert_text">#DC2626</color>
+
+    <!-- "In Progress" counter -->
+    <color name="ops_amber">#F59E0B</color>
+</resources>

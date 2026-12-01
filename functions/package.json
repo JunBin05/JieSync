@@ -1,0 +1,17 @@
+{
+  "name": "jiesync-functions",
+  "description": "UM JieSync Cloud Functions: FR4.3 push notifications when a ticket status changes",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  }
+}
