@@ -41,6 +41,9 @@ import com.google.android.material.card.MaterialCardView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -203,6 +206,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setUserAgentString(settings.getUserAgentString() + " UM-JieSync/1.0");
         wv.setBackgroundColor(Color.TRANSPARENT);
         wv.addJavascriptInterface(new MapBridge(), "JieSyncMap");
         wv.setWebViewClient(new WebViewClient() {
@@ -213,7 +217,27 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 }
             }
         });
-        wv.loadUrl("file:///android_asset/um_map.html");
+        String html = readMapAssetHtml();
+        if (html != null) {
+            wv.loadDataWithBaseURL("https://um-jiesync.web.app/", html, "text/html", "UTF-8", null);
+        } else {
+            wv.loadUrl("file:///android_asset/um_map.html");
+        }
+    }
+
+    @Nullable
+    private String readMapAssetHtml() {
+        try (InputStream is = requireContext().getAssets().open("um_map.html");
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

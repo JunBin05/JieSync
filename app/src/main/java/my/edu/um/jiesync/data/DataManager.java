@@ -588,19 +588,19 @@ public class DataManager {
 
         facilities.clear();
         // Geographically verified Universiti Malaya (UM) campus landmarks & coordinates
-        facilities.add(buildFacility("F-101", "KK10 — Tun Ahmad Zaidi", "HOSTEL", "KK10", 12, activeCounts, urgentByZone, 3.1249, 101.6528));
+        facilities.add(buildFacility("F-101", "KK10 — Tun Ahmad Zaidi", "HOSTEL", "KK10", 12, activeCounts, urgentByZone, 3.1251, 101.6525));
         facilities.add(buildFacility("F-102", "KK12 — Raja Dr. Nazrin Shah", "HOSTEL", "KK12", 10, activeCounts, urgentByZone, 3.1249, 101.6608));
         facilities.add(buildFacility("F-103", "FSKTM (Computer Science & IT)", "ACADEMIC", "FSKTM", 15, activeCounts, urgentByZone, 3.1284, 101.6505));
         facilities.add(buildFacility("F-104", "Faculty of Engineering", "ACADEMIC", "ENG", 20, activeCounts, urgentByZone, 3.1179, 101.6553));
         facilities.add(buildFacility("F-105", "KK1 — Tuanku Abdul Rahman", "HOSTEL", "KK1", 8, activeCounts, urgentByZone, 3.1205, 101.6500));
         facilities.add(buildFacility("F-106", "Dewan Tunku Canselor (DTC)", "ACADEMIC", "DTC", 14, activeCounts, urgentByZone, 3.1220, 101.6566));
-        facilities.add(buildFacility("F-107", "Water Dispenser — KK10", "WATER", "WATER_KK10", 4, activeCounts, urgentByZone, 3.1244, 101.6534));
+        facilities.add(buildFacility("F-107", "Water Dispenser — KK10", "WATER", "WATER_KK10", 4, activeCounts, urgentByZone, 3.1237, 101.6537));
         facilities.add(buildFacility("F-108", "Faculty of Science", "ACADEMIC", "SCIENCE", 18, activeCounts, urgentByZone, 3.1228, 101.6542));
         facilities.add(buildFacility("F-109", "UM Main Library", "ACADEMIC", "LIBRARY", 12, activeCounts, urgentByZone, 3.1215, 101.6531));
         facilities.add(buildFacility("F-110", "KK8 — Kinabalu", "HOSTEL", "KK8", 12, activeCounts, urgentByZone, 3.1299, 101.6494));
         facilities.add(buildFacility("F-111", "KK7 — Za'ba", "HOSTEL", "KK7", 10, activeCounts, urgentByZone, 3.1253, 101.6508));
         facilities.add(buildFacility("F-112", "KK6 — Ibnu Sina", "HOSTEL", "KK6", 10, activeCounts, urgentByZone, 3.1155, 101.6557));
-        facilities.add(buildFacility("F-113", "KK4 — Bestari", "HOSTEL", "KK4", 10, activeCounts, urgentByZone, 3.1253, 101.6498));
+        facilities.add(buildFacility("F-113", "KK4 — Bestari", "HOSTEL", "KK4", 10, activeCounts, urgentByZone, 3.1257, 101.6479));
     }
 
     private RestroomFacility buildFacility(String id, String name, String category, String tag, int total,

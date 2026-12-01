@@ -19,9 +19,20 @@
   body.dark, body.dark #map {
     background: #0D1520;
   }
+  body.dark .leaflet-tile-pane {
+    filter: invert(92%) hue-rotate(180deg) brightness(95%) contrast(90%);
+  }
+  .leaflet-bottom.leaflet-right .leaflet-control-zoom {
+    margin-bottom: 72px !important;
+    margin-right: 12px !important;
+    border: 1px solid rgba(255,255,255,0.5) !important;
+    border-radius: 14px !important;
+    overflow: hidden;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16) !important;
+  }
   .leaflet-control-attribution {
     font-size: 9px !important;
-    background: rgba(255,255,255,0.65) !important;
+    background: rgba(255,255,255,0.68) !important;
     padding: 1px 5px !important;
   }
   body.dark .leaflet-control-attribution {
@@ -74,26 +85,14 @@
     font-weight: 800;
   }
   .um-pin.active .um-badge { background: #F59E0B; }
-  .offline-note {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #64748B;
-    font-size: 12px;
-    pointer-events: none;
-  }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <script>
-  const UM_CENTER = [3.1222, 101.6538];
+  const UM_CENTER = [3.1225, 101.6548];
   let map = null;
   let markersLayer = null;
-  let tileLayer = null;
-  let currentDark = null;
 
   function initMap(interactive, isDark) {
     if (isDark) document.body.classList.add('dark');
@@ -107,23 +106,17 @@
     }
 
     if (map) {
-      if (currentDark !== isDark && tileLayer) {
-        map.removeLayer(tileLayer);
-        currentDark = isDark;
-        tileLayer = createTileLayer(isDark).addTo(map);
-      }
       map.invalidateSize();
       return true;
     }
 
-    currentDark = isDark;
     map = L.map('map', {
       center: UM_CENTER,
-      zoom: interactive ? 15.6 : 14.9,
-      zoomSnap: 0.25,
+      zoom: interactive ? 15.1 : 14.5,
+      zoomSnap: 0.1,
       minZoom: 14,
       maxZoom: 18,
-      zoomControl: interactive,
+      zoomControl: false,
       dragging: interactive,
       touchZoom: interactive,
       scrollWheelZoom: interactive,
@@ -132,20 +125,17 @@
       attributionControl: interactive
     });
 
-    tileLayer = createTileLayer(isDark).addTo(map);
+    if (interactive) {
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+    }
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
     markersLayer = L.layerGroup().addTo(map);
     return true;
-  }
-
-  function createTileLayer(isDark) {
-    const tileUrl = isDark
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-    return L.tileLayer(tileUrl, {
-      subdomains: 'abcd',
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap &copy; CARTO'
-    });
   }
 
   function updateZones(zonesJson, interactive, isDark) {
@@ -162,10 +152,11 @@
     zones.forEach(function(z) {
       const cls = z.status === 'URGENT_OVERFLOW' ? 'urgent'
                 : (z.status === 'MINOR_LEAK' ? 'active' : 'healthy');
+      const displayLabel = z.tag === 'WATER_KK10' ? '💧 KK10' : z.tag;
       const countHtml = z.activeCount > 0 ? '<span class="um-badge">' + z.activeCount + '</span>' : '';
       const html = '<div class="um-pin ' + cls + '">'
                  + '<span class="um-pin-dot"></span>'
-                 + '<span>' + z.tag + '</span>'
+                 + '<span>' + displayLabel + '</span>'
                  + countHtml
                  + '</div>';
       const icon = L.divIcon({
@@ -186,7 +177,7 @@
 
   function recenterUm() {
     if (map) {
-      map.setView(UM_CENTER, 15.6, { animate: true });
+      map.setView(UM_CENTER, 15.1, { animate: true });
     }
   }
 </script>
