@@ -58,6 +58,7 @@ import java.util.Map;
 
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
+import my.edu.um.jiesync.data.DataManager;
 
 public class LoginScreen extends Fragment {
 
@@ -73,6 +74,7 @@ public class LoginScreen extends Fragment {
     public static final String KEY_FACULTY = "faculty";
     public static final String KEY_RESIDENTIAL_COLLEGE = "residentialCollege";
     public static final String KEY_DEFAULT_ZONE = "defaultZone";
+    public static final String KEY_XP = "xp";
     public static final String KEY_WATER_SAVED = "waterSavedLiters";
     public static final String KEY_REPORTS_COUNT = "reportsCount";
     public static final String KEY_VERIFICATIONS_COUNT = "verificationsCount";
@@ -389,6 +391,7 @@ public class LoginScreen extends Fragment {
                     userDoc.put(KEY_FACULTY, finalFaculty);
                     userDoc.put(KEY_RESIDENTIAL_COLLEGE, finalCollege);
                     userDoc.put(KEY_DEFAULT_ZONE, finalDefaultZone);
+                    userDoc.put(KEY_XP, 0);
                     userDoc.put(KEY_WATER_SAVED, 0.0);
                     userDoc.put(KEY_REPORTS_COUNT, 0);
                     userDoc.put(KEY_VERIFICATIONS_COUNT, 0);
@@ -398,7 +401,7 @@ public class LoginScreen extends Fragment {
                             .set(userDoc)
                             .addOnSuccessListener(unused -> {
                                 if (!isAdded()) return;
-                                saveSessionToPrefs(uid, email, fullName, assignedRole, finalFaculty, finalCollege, finalDefaultZone, 0.0, 0, 0);
+                                saveSessionToPrefs(uid, email, fullName, assignedRole, finalFaculty, finalCollege, finalDefaultZone, 0, 0.0, 0, 0);
                                 setLoading(false);
                                 routeByRole(assignedRole);
                             })
@@ -453,8 +456,10 @@ public class LoginScreen extends Fragment {
                         double waterSaved = snapshot.getDouble(KEY_WATER_SAVED) != null ? snapshot.getDouble(KEY_WATER_SAVED) : 0.0;
                         Long reportsLong = snapshot.getLong(KEY_REPORTS_COUNT);
                         Long verifLong = snapshot.getLong(KEY_VERIFICATIONS_COUNT);
+                        Long xpLong = snapshot.getLong(KEY_XP);
                         int reportsCount = reportsLong != null ? reportsLong.intValue() : 0;
                         int verificationsCount = verifLong != null ? verifLong.intValue() : 0;
+                        int xp = xpLong != null ? xpLong.intValue() : (reportsCount * 10 + verificationsCount * 5);
 
                         if (selectedGroup == ToggleGroup.OPERATIONS && ROLE_STUDENT.equals(role)) {
                             showInlineError("Access denied: this account is registered as a UM Resident, not Maintenance Staff.");
@@ -462,7 +467,7 @@ public class LoginScreen extends Fragment {
                             return;
                         }
 
-                        saveSessionToPrefs(uid, email, fullName, role, faculty, residentialCollege, defaultZone, waterSaved, reportsCount, verificationsCount);
+                        saveSessionToPrefs(uid, email, fullName, role, faculty, residentialCollege, defaultZone, xp, waterSaved, reportsCount, verificationsCount);
                         routeByRole(role);
                     } else {
                         String inferredRole = (fallbackEmail != null && fallbackEmail.endsWith("@um.edu.my"))
@@ -472,7 +477,7 @@ public class LoginScreen extends Fragment {
                             mAuth.signOut();
                             return;
                         }
-                        saveSessionToPrefs(uid, fallbackEmail != null ? fallbackEmail : "", "UM User", inferredRole, "", COLLEGE_OFF_CAMPUS, "FSKTM", 0.0, 0, 0);
+                        saveSessionToPrefs(uid, fallbackEmail != null ? fallbackEmail : "", "UM User", inferredRole, "", COLLEGE_OFF_CAMPUS, "FSKTM", 0, 0.0, 0, 0);
                         routeByRole(inferredRole);
                     }
                 })
@@ -522,7 +527,7 @@ public class LoginScreen extends Fragment {
 
     private void saveSessionToPrefs(String uid, String email, String fullName, String role,
                                     String faculty, String residentialCollege, String defaultZone,
-                                    double waterSaved, int reportsCount, int verificationsCount) {
+                                    int xp, double waterSaved, int reportsCount, int verificationsCount) {
         if (!isAdded()) return;
         SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit()
@@ -533,6 +538,7 @@ public class LoginScreen extends Fragment {
                 .putString(KEY_FACULTY, faculty)
                 .putString(KEY_RESIDENTIAL_COLLEGE, residentialCollege)
                 .putString(KEY_DEFAULT_ZONE, defaultZone)
+                .putInt(KEY_XP, xp)
                 .putFloat(KEY_WATER_SAVED, (float) waterSaved)
                 .putInt(KEY_REPORTS_COUNT, reportsCount)
                 .putInt(KEY_VERIFICATIONS_COUNT, verificationsCount)
@@ -556,6 +562,7 @@ public class LoginScreen extends Fragment {
     }
 
     public static void logout(MainActivity activity) {
+        DataManager.getInstance().stopListening();
         FirebaseAuth.getInstance().signOut();
         activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
         activity.getSupportFragmentManager().popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);

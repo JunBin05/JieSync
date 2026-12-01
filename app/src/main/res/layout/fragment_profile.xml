@@ -81,10 +81,11 @@
                         app:strokeWidth="0dp">
 
                         <TextView
+                            android:id="@+id/tv_avatar_initials"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:gravity="center"
-                            android:text="WY"
+                            android:text="UM"
                             android:textColor="@color/emerald_green"
                             android:textSize="18sp"
                             android:textStyle="bold" />
@@ -102,7 +103,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:letterSpacing="-0.015"
-                            android:text="Lee Wuey Yong"
+                            android:text="UM Resident"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="17sp"
                             android:textStyle="bold" />
@@ -112,7 +113,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Student • KK10 • FSKTM"
+                            android:text="UM Resident"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -132,7 +133,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:paddingHorizontal="10dp"
-                            android:text="Water Guardian"
+                            android:text="Water Scout"
                             android:textColor="@color/emerald_green"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -164,15 +165,16 @@
                                 android:id="@+id/tv_total_xp"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="420 / 500 XP"
+                                android:text="0 / 100 XP"
                                 android:textColor="?android:attr/textColorPrimary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_xp_to_next"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="80 XP to Eco Champion"
+                                android:text="100 XP to Water Guardian"
                                 android:textColor="?android:attr/textColorSecondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -205,8 +207,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="9dp"
                         android:layout_marginTop="10dp"
-                        android:max="500"
-                        android:progress="420"
+                        android:max="100"
+                        android:progress="0"
                         android:progressDrawable="@drawable/bg_ios_progress" />
                 </LinearLayout>
 
@@ -235,7 +237,7 @@
                             android:id="@+id/tv_water_saved_stat"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="1,240 L"
+                            android:text="0 L"
                             android:textColor="@color/emerald_green"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -266,7 +268,7 @@
                             android:id="@+id/tv_reports_stat"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="18"
+                            android:text="0"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -297,7 +299,7 @@
                             android:id="@+id/tv_rank_stat"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="#2"
+                            android:text="—"
                             android:textColor="?attr/colorPrimary"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -415,77 +417,11 @@
                 app:strokeWidth="1dp">
 
                 <LinearLayout
+                    android:id="@+id/ll_recent_reports_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <RelativeLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="KK10 Block B • Toilet Overflow"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentEnd="true"
-                            android:text="Pending Verify"
-                            android:textColor="?attr/colorPrimary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </RelativeLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Today • +10 XP earned"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="12sp" />
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="12dp"
-                        android:background="?attr/colorOutline" />
-
-                    <RelativeLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="FSKTM Block A • Sink Tap Leak"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentEnd="true"
-                            android:text="Resolved"
-                            android:textColor="@color/emerald_green"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </RelativeLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Yesterday • 180 L water saved"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                    android:padding="16dp" />
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Earned SDG 6 Milestones Header + See All -->
@@ -531,6 +467,7 @@
 
                 <!-- Milestone 1: Water Saver -->
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_milestone_water"
                     android:layout_width="0dp"
                     android:layout_height="130dp"
                     android:layout_marginEnd="5dp"
@@ -576,11 +513,12 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/tv_milestone_water_sub"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:gravity="center"
-                            android:text="1,000 L+ saved"
+                            android:text="0 / 1,000 L"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="10sp" />
                     </LinearLayout>
@@ -588,6 +526,7 @@
 
                 <!-- Milestone 2: Quick Reporter -->
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_milestone_reporter"
                     android:layout_width="0dp"
                     android:layout_height="130dp"
                     android:layout_marginHorizontal="3dp"
@@ -633,11 +572,12 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/tv_milestone_reporter_sub"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:gravity="center"
-                            android:text="10+ reports"
+                            android:text="0 / 10 reports"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="10sp" />
                     </LinearLayout>
@@ -645,6 +585,7 @@
 
                 <!-- Milestone 3: Fix Verifier -->
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_milestone_verifier"
                     android:layout_width="0dp"
                     android:layout_height="130dp"
                     android:layout_marginStart="5dp"
@@ -690,11 +631,12 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/tv_milestone_verifier_sub"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:gravity="center"
-                            android:text="15+ confirmed"
+                            android:text="0 / 15 verified"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="10sp" />
                     </LinearLayout>
@@ -813,6 +755,7 @@
                         android:orientation="vertical" />
 
                     <View
+                        android:id="@+id/divider_leaderboard_toggle"
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginHorizontal="8dp"

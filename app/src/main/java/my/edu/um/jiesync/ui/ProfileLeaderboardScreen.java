@@ -14,63 +14,52 @@ import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
+import my.edu.um.jiesync.data.DataManager;
+import my.edu.um.jiesync.model.LeaderboardEntry;
+import my.edu.um.jiesync.model.UserProfile;
+import my.edu.um.jiesync.model.UserSubmission;
+import my.edu.um.jiesync.model.WaterSavingsCalculator;
 
-public class ProfileLeaderboardScreen extends Fragment {
+public class ProfileLeaderboardScreen extends Fragment implements DataManager.OnDataChangeListener {
 
-    private static final class RankEntry {
-        final String name;
-        final String subtitle;
-        final String xp;
-        final boolean isUser;
+    private TextView tvAvatarInitials;
+    private TextView tvProfileName;
+    private TextView tvProfileMeta;
+    private TextView tvUserRank;
+    private TextView tvTotalXp;
+    private TextView tvXpToNext;
+    private ProgressBar progressTierXp;
+    private TextView tvWaterSavedStat;
+    private TextView tvReportsStat;
+    private TextView tvRankStat;
 
-        RankEntry(String name, String subtitle, String xp, boolean isUser) {
-            this.name = name;
-            this.subtitle = subtitle;
-            this.xp = xp;
-            this.isUser = isUser;
-        }
-    }
+    private LinearLayout llRecentReportsContainer;
+    private View btnSeeAllReports;
 
-    private static final RankEntry[] OVERALL_DATA = new RankEntry[]{
-            new RankEntry("Alex Tan (KK12)", "1,540 L water saved", "520 XP", false),
-            new RankEntry("You (KK10)", "1,240 L water saved", "420 XP", true),
-            new RankEntry("Sarah Lim (KK10)", "1,120 L water saved", "390 XP", false),
-            new RankEntry("Aiman Hakim (KK8)", "980 L water saved", "345 XP", false),
-            new RankEntry("Mei Ling (FSKTM)", "870 L water saved", "310 XP", false),
-            new RankEntry("Daniel Raj (KK7)", "760 L water saved", "285 XP", false),
-            new RankEntry("Nurul Izzah (KK4)", "640 L water saved", "240 XP", false),
-            new RankEntry("Jason Chong (KK1)", "520 L water saved", "210 XP", false)
-    };
-
-    private static final RankEntry[] HOSTELS_DATA = new RankEntry[]{
-            new RankEntry("KK10 (Your College)", "4,820 L water saved", "1,840 XP", true),
-            new RankEntry("KK12 (Raja Dr. Nazrin)", "3,910 L water saved", "1,520 XP", false),
-            new RankEntry("KK8 (Kinabalu)", "3,400 L water saved", "1,290 XP", false),
-            new RankEntry("KK7 (Za'ba)", "2,980 L water saved", "1,140 XP", false),
-            new RankEntry("KK4 (Bestari)", "2,540 L water saved", "960 XP", false),
-            new RankEntry("KK1 (Tunku Abdul Rahman)", "2,120 L water saved", "840 XP", false),
-            new RankEntry("KK2 (Tuanku Bahiyah)", "1,890 L water saved", "760 XP", false),
-            new RankEntry("KK3 (Tuanku Kurshiah)", "1,620 L water saved", "680 XP", false)
-    };
-
-    private static final RankEntry[] FACULTIES_DATA = new RankEntry[]{
-            new RankEntry("FSKTM (Your Faculty)", "3,650 L water saved", "1,410 XP", true),
-            new RankEntry("Faculty of Engineering", "3,120 L water saved", "1,190 XP", false),
-            new RankEntry("Faculty of Science", "2,740 L water saved", "980 XP", false),
-            new RankEntry("Faculty of Medicine", "2,310 L water saved", "890 XP", false),
-            new RankEntry("Faculty of Business & Econ", "1,940 L water saved", "740 XP", false),
-            new RankEntry("Faculty of Law", "1,580 L water saved", "610 XP", false),
-            new RankEntry("Faculty of Arts & Soc. Sci.", "1,290 L water saved", "520 XP", false)
-    };
+    private View cardMilestoneWater;
+    private TextView tvMilestoneWaterSub;
+    private View cardMilestoneReporter;
+    private TextView tvMilestoneReporterSub;
+    private View cardMilestoneVerifier;
+    private TextView tvMilestoneVerifierSub;
 
     private MaterialButton tabActivity;
     private MaterialButton tabLeaderboard;
@@ -80,9 +69,10 @@ public class ProfileLeaderboardScreen extends Fragment {
     private MaterialButton[] filterButtons;
     private LinearLayout llLeaderboardRows;
     private ViewGroup cardLeaderboardList;
+    private View dividerLeaderboardToggle;
     private MaterialButton btnToggleLeaderboard;
 
-    private RankEntry[] activeDataset = OVERALL_DATA;
+    private String activeScope = "OVERALL";
     private boolean isLeaderboardExpanded = false;
 
     @Nullable
@@ -90,25 +80,17 @@ public class ProfileLeaderboardScreen extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_profile, container, false);
 
+        bindViews(view);
+
         View btnSignOut = view.findViewById(R.id.btn_sign_out);
         View btnInfo = view.findViewById(R.id.btn_info);
         View xpProgressContainer = view.findViewById(R.id.xp_progress_container);
-        View btnSeeAllReports = view.findViewById(R.id.btn_see_all_reports);
         View btnSeeAllMilestones = view.findViewById(R.id.btn_see_all_milestones);
-
-        tabActivity = view.findViewById(R.id.tab_achievements);
-        tabLeaderboard = view.findViewById(R.id.tab_leaderboard);
-        sectionActivity = view.findViewById(R.id.section_achievements);
-        sectionLeaderboard = view.findViewById(R.id.section_leaderboard);
 
         MaterialButton btnOverall = view.findViewById(R.id.btn_filter_overall);
         MaterialButton btnHostels = view.findViewById(R.id.btn_filter_hostels);
         MaterialButton btnFaculties = view.findViewById(R.id.btn_filter_faculties);
         filterButtons = new MaterialButton[]{btnOverall, btnHostels, btnFaculties};
-
-        llLeaderboardRows = view.findViewById(R.id.ll_leaderboard_rows);
-        cardLeaderboardList = view.findViewById(R.id.card_leaderboard_list);
-        btnToggleLeaderboard = view.findViewById(R.id.btn_toggle_leaderboard);
 
         // Wire 2-Tab Switcher (My Activity | Leaderboard), default to My Activity
         if (tabActivity != null) {
@@ -154,21 +136,392 @@ public class ProfileLeaderboardScreen extends Fragment {
 
         // Open Apple Floating Bottom Sheets
         View.OnClickListener openXpGuide = v -> showOverlaySheet(
-                R.layout.dialog_xp_guide, R.id.btn_close_xp_sheet, "jiesync_xp_sheet");
+                R.layout.dialog_xp_guide, R.id.btn_close_xp_sheet, "jiesync_xp_sheet", null);
         if (btnInfo != null) btnInfo.setOnClickListener(openXpGuide);
         if (xpProgressContainer != null) xpProgressContainer.setOnClickListener(openXpGuide);
 
         if (btnSeeAllReports != null) {
             btnSeeAllReports.setOnClickListener(v -> showOverlaySheet(
-                    R.layout.dialog_all_reports, R.id.btn_close_reports_sheet, "jiesync_reports_sheet"));
+                    R.layout.dialog_all_reports, R.id.btn_close_reports_sheet, "jiesync_reports_sheet",
+                    this::bindAllReportsSheet));
         }
 
         if (btnSeeAllMilestones != null) {
             btnSeeAllMilestones.setOnClickListener(v -> showOverlaySheet(
-                    R.layout.dialog_all_milestones, R.id.btn_close_milestones_sheet, "jiesync_milestones_sheet"));
+                    R.layout.dialog_all_milestones, R.id.btn_close_milestones_sheet, "jiesync_milestones_sheet",
+                    this::bindAllMilestonesSheet));
         }
 
+        // Start listening to real-time Firestore user profile, reports, and leaderboards
+        DataManager.getInstance().ensureListening(requireContext());
+        renderAllFromDataManager();
+
         return view;
+    }
+
+    private void bindViews(View view) {
+        tvAvatarInitials = view.findViewById(R.id.tv_avatar_initials);
+        tvProfileName = view.findViewById(R.id.tv_profile_name);
+        tvProfileMeta = view.findViewById(R.id.tv_profile_meta);
+        tvUserRank = view.findViewById(R.id.tv_user_rank);
+        tvTotalXp = view.findViewById(R.id.tv_total_xp);
+        tvXpToNext = view.findViewById(R.id.tv_xp_to_next);
+        progressTierXp = view.findViewById(R.id.progress_tier_xp);
+        tvWaterSavedStat = view.findViewById(R.id.tv_water_saved_stat);
+        tvReportsStat = view.findViewById(R.id.tv_reports_stat);
+        tvRankStat = view.findViewById(R.id.tv_rank_stat);
+
+        llRecentReportsContainer = view.findViewById(R.id.ll_recent_reports_container);
+        btnSeeAllReports = view.findViewById(R.id.btn_see_all_reports);
+
+        cardMilestoneWater = view.findViewById(R.id.card_milestone_water);
+        tvMilestoneWaterSub = view.findViewById(R.id.tv_milestone_water_sub);
+        cardMilestoneReporter = view.findViewById(R.id.card_milestone_reporter);
+        tvMilestoneReporterSub = view.findViewById(R.id.tv_milestone_reporter_sub);
+        cardMilestoneVerifier = view.findViewById(R.id.card_milestone_verifier);
+        tvMilestoneVerifierSub = view.findViewById(R.id.tv_milestone_verifier_sub);
+
+        tabActivity = view.findViewById(R.id.tab_achievements);
+        tabLeaderboard = view.findViewById(R.id.tab_leaderboard);
+        sectionActivity = view.findViewById(R.id.section_achievements);
+        sectionLeaderboard = view.findViewById(R.id.section_leaderboard);
+
+        llLeaderboardRows = view.findViewById(R.id.ll_leaderboard_rows);
+        cardLeaderboardList = view.findViewById(R.id.card_leaderboard_list);
+        dividerLeaderboardToggle = view.findViewById(R.id.divider_leaderboard_toggle);
+        btnToggleLeaderboard = view.findViewById(R.id.btn_toggle_leaderboard);
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        DataManager.getInstance().addListener(this);
+        DataManager.getInstance().ensureListening(requireContext());
+        renderAllFromDataManager();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        DataManager.getInstance().removeListener(this);
+    }
+
+    @Override
+    public void onDataChanged() {
+        if (!isAdded()) return;
+        requireActivity().runOnUiThread(() -> {
+            if (!isAdded()) return;
+            renderAllFromDataManager();
+        });
+    }
+
+    private void renderAllFromDataManager() {
+        DataManager dm = DataManager.getInstance();
+        UserProfile user = dm.getCurrentUser();
+        if (user == null) return;
+
+        // 1. Hero Identity & Impact Card
+        if (tvAvatarInitials != null) tvAvatarInitials.setText(user.getInitials());
+        if (tvProfileName != null) tvProfileName.setText(user.getName());
+        if (tvProfileMeta != null) tvProfileMeta.setText(user.getFormattedMeta());
+        if (tvUserRank != null) tvUserRank.setText(user.getRankTitle());
+
+        int xp = user.getTotalXp();
+        int nextTarget = user.getNextTierTargetXp();
+        if (tvTotalXp != null) {
+            tvTotalXp.setText(String.format(Locale.US, "%d / %d XP", xp, nextTarget));
+        }
+        if (tvXpToNext != null) {
+            tvXpToNext.setText(user.getXpToNextLabel());
+        }
+        if (progressTierXp != null) {
+            progressTierXp.setMax(nextTarget);
+            progressTierXp.setProgress(Math.min(xp, nextTarget));
+        }
+
+        if (tvWaterSavedStat != null) {
+            tvWaterSavedStat.setText(WaterSavingsCalculator.formatWaterSaved(user.getWaterSavedLiters()));
+        }
+        List<UserSubmission> submissions = dm.getUserSubmissions();
+        int reportsDisplay = Math.max(user.getReportsCount(), submissions.size());
+        if (tvReportsStat != null) {
+            tvReportsStat.setText(String.valueOf(reportsDisplay));
+        }
+        int campusRank = dm.getCurrentUserCampusRank();
+        if (tvRankStat != null) {
+            tvRankStat.setText(campusRank > 0 ? ("#" + campusRank) : "—");
+        }
+
+        // 2. Recent Reports (top 2 newest, or clean empty state)
+        renderRecentReports(submissions);
+
+        // 3. SDG 6 Milestones (dynamic progress + dim locked badges cleanly)
+        renderMilestonesSummary(user, reportsDisplay);
+
+        // 4. Live Campus Leaderboard
+        renderLeaderboardRows();
+    }
+
+    private void renderRecentReports(List<UserSubmission> submissions) {
+        if (llRecentReportsContainer == null || !isAdded()) return;
+        llRecentReportsContainer.removeAllViews();
+
+        if (btnSeeAllReports != null) {
+            btnSeeAllReports.setVisibility(submissions.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
+        if (submissions.isEmpty()) {
+            TextView emptyTitle = new TextView(requireContext());
+            emptyTitle.setText("No reports submitted yet");
+            emptyTitle.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+            emptyTitle.setTextSize(14f);
+            emptyTitle.setTypeface(null, Typeface.BOLD);
+            llRecentReportsContainer.addView(emptyTitle);
+
+            TextView emptySub = new TextView(requireContext());
+            emptySub.setText("Tap Report in the dock to flag a UM restroom issue and earn +10 XP.");
+            emptySub.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+            emptySub.setTextSize(12f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(4);
+            emptySub.setLayoutParams(lp);
+            llRecentReportsContainer.addView(emptySub);
+            return;
+        }
+
+        int count = Math.min(2, submissions.size());
+        for (int i = 0; i < count; i++) {
+            addReportRow(llRecentReportsContainer, submissions.get(i), i < count - 1);
+        }
+    }
+
+    private void addReportRow(LinearLayout parent, UserSubmission sub, boolean withDivider) {
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+
+        RelativeLayout header = new RelativeLayout(requireContext());
+        header.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView tvStatus = new TextView(requireContext());
+        tvStatus.setId(View.generateViewId());
+        tvStatus.setText(sub.getDisplayStatus());
+        tvStatus.setTextSize(11f);
+        tvStatus.setTypeface(null, Typeface.BOLD);
+        tvStatus.setTextColor(resolveStatusColor(sub.getStatus()));
+        RelativeLayout.LayoutParams statusLp = new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.addRule(RelativeLayout.ALIGN_PARENT_END);
+        statusLp.addRule(RelativeLayout.CENTER_VERTICAL);
+        header.addView(tvStatus, statusLp);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(sub.getTitle());
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(14f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        RelativeLayout.LayoutParams titleLp = new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.addRule(RelativeLayout.ALIGN_PARENT_START);
+        titleLp.addRule(RelativeLayout.START_OF, tvStatus.getId());
+        titleLp.setMarginEnd(dp(10));
+        header.addView(tvTitle, titleLp);
+
+        parent.addView(header);
+
+        StringBuilder meta = new StringBuilder(sub.getTimestamp());
+        meta.append(" • +").append(sub.getXpEarned()).append(" XP");
+        if (sub.getWaterSavedLiters() > 0) {
+            meta.append(" • ").append(WaterSavingsCalculator.formatWaterSaved(sub.getWaterSavedLiters())).append(" est.");
+        }
+
+        TextView tvMeta = new TextView(requireContext());
+        tvMeta.setText(meta.toString());
+        tvMeta.setTextColor(textSecondary);
+        tvMeta.setTextSize(12f);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = dp(2);
+        parent.addView(tvMeta, metaLp);
+
+        if (withDivider) {
+            View divider = new View(requireContext());
+            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            divLp.topMargin = dp(12);
+            divLp.bottomMargin = dp(12);
+            divider.setBackgroundColor(resolveThemeColor(com.google.android.material.R.attr.colorOutline));
+            parent.addView(divider, divLp);
+        }
+    }
+
+    private int resolveStatusColor(String status) {
+        if ("RESOLVED".equalsIgnoreCase(status) || "VERIFIED_FIXED".equalsIgnoreCase(status)) {
+            return ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        }
+        if ("PENDING_VERIFICATION".equalsIgnoreCase(status)) {
+            return resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        }
+        if ("IN_REPAIR".equalsIgnoreCase(status) || "DISPATCHED".equalsIgnoreCase(status)) {
+            return ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
+        }
+        return resolveThemeColor(android.R.attr.textColorSecondary);
+    }
+
+    private void renderMilestonesSummary(UserProfile user, int reportsCount) {
+        double water = user.getWaterSavedLiters();
+        int verifications = user.getVerificationsCount();
+
+        boolean waterEarned = water >= 1000.0;
+        if (cardMilestoneWater != null) cardMilestoneWater.setAlpha(waterEarned ? 1f : 0.58f);
+        if (tvMilestoneWaterSub != null) {
+            tvMilestoneWaterSub.setText(waterEarned
+                    ? "Unlocked ✓"
+                    : WaterSavingsCalculator.formatWaterSaved(water) + " / 1 kL");
+        }
+
+        boolean reporterEarned = reportsCount >= 10;
+        if (cardMilestoneReporter != null) cardMilestoneReporter.setAlpha(reporterEarned ? 1f : 0.58f);
+        if (tvMilestoneReporterSub != null) {
+            tvMilestoneReporterSub.setText(reporterEarned
+                    ? "Unlocked ✓"
+                    : reportsCount + " / 10 reports");
+        }
+
+        boolean verifierEarned = verifications >= 15;
+        if (cardMilestoneVerifier != null) cardMilestoneVerifier.setAlpha(verifierEarned ? 1f : 0.58f);
+        if (tvMilestoneVerifierSub != null) {
+            tvMilestoneVerifierSub.setText(verifierEarned
+                    ? "Unlocked ✓"
+                    : verifications + " / 15 verified");
+        }
+    }
+
+    private void bindAllReportsSheet(View sheet) {
+        List<UserSubmission> submissions = DataManager.getInstance().getUserSubmissions();
+        TextView tvCount = sheet.findViewById(R.id.tv_all_reports_count);
+        LinearLayout llList = sheet.findViewById(R.id.ll_all_reports_list);
+        if (tvCount != null) {
+            tvCount.setText(submissions.size() + " Total");
+        }
+        if (llList != null) {
+            llList.removeAllViews();
+            if (submissions.isEmpty()) {
+                TextView empty = new TextView(requireContext());
+                empty.setText("No reports submitted yet.");
+                empty.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+                empty.setTextSize(13f);
+                llList.addView(empty);
+            } else {
+                for (int i = 0; i < submissions.size(); i++) {
+                    addReportRow(llList, submissions.get(i), i < submissions.size() - 1);
+                }
+            }
+        }
+    }
+
+    private void bindAllMilestonesSheet(View sheet) {
+        DataManager dm = DataManager.getInstance();
+        UserProfile user = dm.getCurrentUser();
+        if (user == null) return;
+
+        int reports = Math.max(user.getReportsCount(), dm.getUserSubmissions().size());
+        int verifs = user.getVerificationsCount();
+        int xp = user.getTotalXp();
+        int waterInt = (int) Math.round(user.getWaterSavedLiters());
+
+        Object[][] milestones = new Object[][]{
+                {"First Report", "Submit your first UM restroom report", reports, 1, reports + " / 1 report"},
+                {"Quick Reporter", "Submit 10+ AI-triaged restroom reports", reports, 10, reports + " / 10 reports"},
+                {"Water Saver", "Save 1,000 L+ of clean campus water", waterInt, 1000, WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 1.0 kL"},
+                {"Fix Verifier", "Confirm 15+ completed JPPHB repairs", verifs, 15, verifs + " / 15 verified"},
+                {"Eco Champion Tier", "Reach 500 XP in community impact", xp, 500, xp + " / 500 XP"},
+                {"Campus Water Hero", "Prevent 2,500 L of campus water waste", waterInt, 2500, WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 2.5 kL"}
+        };
+
+        int unlocked = 0;
+        for (Object[] m : milestones) {
+            if ((int) m[2] >= (int) m[3]) unlocked++;
+        }
+
+        TextView tvUnlocked = sheet.findViewById(R.id.tv_milestones_unlocked_count);
+        if (tvUnlocked != null) {
+            tvUnlocked.setText(unlocked + " of " + milestones.length + " Unlocked");
+        }
+
+        LinearLayout body = sheet.findViewById(R.id.ll_milestones_sheet_body);
+        if (body == null) return;
+        body.removeAllViews();
+
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+
+        for (int i = 0; i < milestones.length; i++) {
+            String title = (String) milestones[i][0];
+            String desc = (String) milestones[i][1];
+            int current = (int) milestones[i][2];
+            int target = (int) milestones[i][3];
+            String progressText = (String) milestones[i][4];
+            boolean done = current >= target;
+
+            MaterialCardView card = new MaterialCardView(requireContext());
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.bottomMargin = dp(10);
+            card.setLayoutParams(cardLp);
+            card.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+            card.setRadius(dp(16));
+            card.setCardElevation(0f);
+            card.setStrokeWidth(0);
+
+            LinearLayout inner = new LinearLayout(requireContext());
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            RelativeLayout top = new RelativeLayout(requireContext());
+            TextView tvTitle = new TextView(requireContext());
+            tvTitle.setText(title);
+            tvTitle.setTextColor(textPrimary);
+            tvTitle.setTextSize(14f);
+            tvTitle.setTypeface(null, Typeface.BOLD);
+            top.addView(tvTitle);
+
+            TextView tvBadge = new TextView(requireContext());
+            tvBadge.setText(done ? "Earned ✓" : progressText);
+            tvBadge.setTextColor(done ? emerald : primary);
+            tvBadge.setTextSize(11f);
+            tvBadge.setTypeface(null, Typeface.BOLD);
+            RelativeLayout.LayoutParams badgeLp = new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeLp.addRule(RelativeLayout.ALIGN_PARENT_END);
+            top.addView(tvBadge, badgeLp);
+            inner.addView(top);
+
+            TextView tvDesc = new TextView(requireContext());
+            tvDesc.setText(desc);
+            tvDesc.setTextColor(textSecondary);
+            tvDesc.setTextSize(11.5f);
+            LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            descLp.topMargin = dp(2);
+            inner.addView(tvDesc, descLp);
+
+            ProgressBar bar = new ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal);
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(7));
+            barLp.topMargin = dp(8);
+            bar.setLayoutParams(barLp);
+            bar.setMax(target);
+            bar.setProgress(Math.min(current, target));
+            bar.setProgressDrawable(ContextCompat.getDrawable(requireContext(), R.drawable.bg_ios_progress));
+            inner.addView(bar);
+
+            card.addView(inner);
+            body.addView(card);
+        }
     }
 
     private void selectMainTab(boolean showLeaderboard) {
@@ -218,21 +571,39 @@ public class ProfileLeaderboardScreen extends Fragment {
         if (activeBtn == null) return;
         int id = activeBtn.getId();
         if (id == R.id.btn_filter_hostels) {
-            activeDataset = HOSTELS_DATA;
+            activeScope = "HOSTEL";
         } else if (id == R.id.btn_filter_faculties) {
-            activeDataset = FACULTIES_DATA;
+            activeScope = "FACULTY";
         } else {
-            activeDataset = OVERALL_DATA;
+            activeScope = "OVERALL";
         }
         isLeaderboardExpanded = false;
         renderLeaderboardRows();
     }
 
     private void renderLeaderboardRows() {
-        if (llLeaderboardRows == null) return;
+        if (llLeaderboardRows == null || !isAdded()) return;
         llLeaderboardRows.removeAllViews();
 
-        int limit = isLeaderboardExpanded ? activeDataset.length : Math.min(3, activeDataset.length);
+        List<LeaderboardEntry> entries = DataManager.getInstance().getLeaderboard(activeScope);
+        if (entries.isEmpty()) {
+            TextView empty = new TextView(requireContext());
+            if ("HOSTEL".equals(activeScope)) {
+                empty.setText("No residential college entries yet. Off-Campus residents are ranked under Overall & Faculties.");
+            } else {
+                empty.setText("No rankings yet. Submit a report to appear on the UM leaderboard!");
+            }
+            empty.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+            empty.setTextSize(13f);
+            empty.setPadding(dp(12), dp(14), dp(12), dp(14));
+            llLeaderboardRows.addView(empty);
+
+            if (btnToggleLeaderboard != null) btnToggleLeaderboard.setVisibility(View.GONE);
+            if (dividerLeaderboardToggle != null) dividerLeaderboardToggle.setVisibility(View.GONE);
+            return;
+        }
+
+        int limit = isLeaderboardExpanded ? entries.size() : Math.min(3, entries.size());
         LayoutInflater inflater = LayoutInflater.from(requireContext());
 
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
@@ -245,119 +616,127 @@ public class ProfileLeaderboardScreen extends Fragment {
         int neutralBg = ContextCompat.getColor(requireContext(), R.color.glass_track_fill);
 
         for (int i = 0; i < limit; i++) {
-            RankEntry entry = activeDataset[i];
+            LeaderboardEntry entry = entries.get(i);
             View rowView = inflater.inflate(R.layout.item_leaderboard_row, llLeaderboardRows, false);
-
-            MaterialCardView rowRoot = rowView.findViewById(R.id.row_root);
-            MaterialCardView badgeBg = rowView.findViewById(R.id.badge_rank_bg);
-            TextView tvRank = rowView.findViewById(R.id.tv_rank_num);
+            MaterialCardView rowCard = rowView.findViewById(R.id.row_root);
+            MaterialCardView badgeCard = rowView.findViewById(R.id.badge_rank_bg);
+            TextView tvBadge = rowView.findViewById(R.id.tv_rank_num);
             TextView tvName = rowView.findViewById(R.id.tv_row_name);
             TextView tvSub = rowView.findViewById(R.id.tv_row_sub);
             TextView tvXp = rowView.findViewById(R.id.tv_row_xp);
 
-            tvRank.setText(String.valueOf(i + 1));
-            tvName.setText(entry.name);
-            tvSub.setText(entry.subtitle);
-            tvXp.setText(entry.xp);
+            int rankNum = entry.getRank();
+            tvBadge.setText(String.valueOf(rankNum));
+            tvName.setText(entry.getName());
+            tvSub.setText(entry.getSubtitle());
+            tvXp.setText(entry.getXp() + " XP");
 
-            if (entry.isUser) {
-                rowRoot.setCardBackgroundColor(highlightBg);
-                badgeBg.setCardBackgroundColor(primary);
-                tvRank.setTextColor(white);
+            if (entry.isCurrentUser()) {
+                rowCard.setCardBackgroundColor(highlightBg);
+                badgeCard.setCardBackgroundColor(primary);
+                tvBadge.setTextColor(white);
                 tvName.setTextColor(primary);
                 tvXp.setTextColor(primary);
-            } else {
-                rowRoot.setCardBackgroundColor(Color.TRANSPARENT);
-                if (i == 0) {
-                    badgeBg.setCardBackgroundColor(goldBg);
-                    tvRank.setTextColor(goldText);
-                } else {
-                    badgeBg.setCardBackgroundColor(neutralBg);
-                    tvRank.setTextColor(textSecondary);
-                }
+            } else if (rankNum == 1) {
+                rowCard.setCardBackgroundColor(Color.TRANSPARENT);
+                badgeCard.setCardBackgroundColor(goldBg);
+                tvBadge.setTextColor(goldText);
                 tvName.setTextColor(textPrimary);
-                tvXp.setTextColor(i < 3 ? textPrimary : textSecondary);
+                tvXp.setTextColor(textPrimary);
+            } else {
+                rowCard.setCardBackgroundColor(Color.TRANSPARENT);
+                badgeCard.setCardBackgroundColor(neutralBg);
+                tvBadge.setTextColor(textSecondary);
+                tvName.setTextColor(textPrimary);
+                tvXp.setTextColor(textSecondary);
             }
 
             llLeaderboardRows.addView(rowView);
         }
 
+        boolean showToggle = entries.size() > 3;
+        if (dividerLeaderboardToggle != null) {
+            dividerLeaderboardToggle.setVisibility(showToggle ? View.VISIBLE : View.GONE);
+        }
         if (btnToggleLeaderboard != null) {
-            if (activeDataset.length <= 3) {
-                btnToggleLeaderboard.setVisibility(View.GONE);
-            } else {
-                btnToggleLeaderboard.setVisibility(View.VISIBLE);
-                btnToggleLeaderboard.setText(isLeaderboardExpanded
-                        ? "Show Top 3"
-                        : "Show All Rankings (" + activeDataset.length + ")");
-            }
+            btnToggleLeaderboard.setVisibility(showToggle ? View.VISIBLE : View.GONE);
+            btnToggleLeaderboard.setText(isLeaderboardExpanded
+                    ? "Show Top 3 Only"
+                    : "Show All Rankings (" + entries.size() + ")");
         }
     }
 
-    private void showOverlaySheet(int layoutResId, int closeBtnId, String tag) {
-        if (getActivity() == null) return;
-        ViewGroup root = getActivity().findViewById(android.R.id.content);
-        if (root == null) return;
+    private interface SheetBinder {
+        void bind(View sheet);
+    }
 
-        View existing = root.findViewWithTag(tag);
-        if (existing != null) {
-            root.removeView(existing);
-        }
+    private void showOverlaySheet(int layoutRes, int closeBtnId, String tag, @Nullable SheetBinder binder) {
+        if (!isAdded() || getActivity() == null) return;
+
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
 
         FrameLayout overlay = new FrameLayout(requireContext());
         overlay.setTag(tag);
-        overlay.setBackgroundColor(Color.parseColor("#73000000"));
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         overlay.setClickable(true);
         overlay.setFocusable(true);
-        overlay.setElevation(40f);
+        overlay.setElevation(dp(24));
 
-        View sheetCard = LayoutInflater.from(requireContext()).inflate(layoutResId, overlay, false);
-        sheetCard.setClickable(true);
+        View scrim = new View(requireContext());
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
+        scrim.setAlpha(0f);
+        overlay.addView(scrim);
 
-        int marginPx = Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 12, getResources().getDisplayMetrics()));
-        int bottomMarginPx = Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 16, getResources().getDisplayMetrics()));
-
+        View sheet = LayoutInflater.from(requireContext()).inflate(layoutRes, overlay, false);
+        if (binder != null) {
+            binder.bind(sheet);
+        }
         FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-        );
-        sheetParams.setMargins(marginPx, 0, marginPx, bottomMarginPx);
-        overlay.addView(sheetCard, sheetParams);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(12), dp(24), dp(12), dp(22));
+        sheet.setLayoutParams(sheetParams);
+        sheet.setClickable(true);
+        sheet.setTranslationY(dp(360));
+        sheet.setAlpha(0f);
+        overlay.addView(sheet);
 
-        root.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-
-        overlay.setAlpha(0f);
-        overlay.animate().alpha(1f).setDuration(220).start();
-
-        sheetCard.setTranslationY(900f);
-        sheetCard.animate()
-                .translationY(0f)
-                .setDuration(280)
-                .setInterpolator(new DecelerateInterpolator(2.2f))
-                .start();
-
-        Runnable dismissAction = () -> {
-            overlay.animate().alpha(0f).setDuration(180).start();
-            sheetCard.animate()
-                    .translationY(900f)
+        Runnable dismiss = () -> {
+            scrim.animate().alpha(0f).setDuration(180).start();
+            sheet.animate()
+                    .translationY(dp(320))
+                    .alpha(0f)
                     .setDuration(200)
                     .setInterpolator(new AccelerateInterpolator(1.6f))
-                    .withEndAction(() -> root.removeView(overlay))
+                    .withEndAction(() -> contentRoot.removeView(overlay))
                     .start();
         };
 
-        overlay.setOnClickListener(v -> dismissAction.run());
-        View btnClose = sheetCard.findViewById(closeBtnId);
+        scrim.setOnClickListener(v -> dismiss.run());
+        View btnClose = sheet.findViewById(closeBtnId);
         if (btnClose != null) {
             UiMotion.attachSpringPress(btnClose);
-            btnClose.setOnClickListener(v -> dismissAction.run());
+            btnClose.setOnClickListener(v -> dismiss.run());
         }
+
+        contentRoot.addView(overlay);
+        scrim.animate().alpha(1f).setDuration(200).start();
+        sheet.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(280)
+                .setInterpolator(new DecelerateInterpolator(2.2f))
+                .start();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void applySegmentStyle(MaterialButton button, boolean selected, int activeBg, int activeText, int inactiveText) {

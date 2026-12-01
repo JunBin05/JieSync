@@ -1,0 +1,622 @@
+package my.edu.um.jiesync.data;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.format.DateUtils;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.google.firebase.Timestamp;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.SetOptions;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import my.edu.um.jiesync.model.LeaderboardEntry;
+import my.edu.um.jiesync.model.RestroomFacility;
+import my.edu.um.jiesync.model.UserProfile;
+import my.edu.um.jiesync.model.UserSubmission;
+import my.edu.um.jiesync.model.WaterSavingsCalculator;
+import my.edu.um.jiesync.ui.LoginScreen;
+
+/**
+ * Live Firestore-backed DataManager for UM JieSync.
+ * Connects Profile, Leaderboard, Recent Reports, Incident Reporting, and Heatmap directly
+ * to Cloud Firestore collections:
+ *   - users/{uid}
+ *   - tickets/{ticketId}  (aligned with Kean Hong's Ticket.FIELD_* schema)
+ */
+public class DataManager {
+
+    private static final String TAG = "JieSyncDataManager";
+    private static final String COLLECTION_USERS = "users";
+    private static final String COLLECTION_TICKETS = "tickets";
+
+    private static DataManager instance;
+
+    public interface OnDataChangeListener {
+        void onDataChanged();
+    }
+
+    public interface OnSubmitCallback {
+        void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters);
+        void onFailure(String errorMessage);
+    }
+
+    private final List<OnDataChangeListener> listeners = new ArrayList<>();
+    private final FirebaseFirestore db = FirebaseFirestore.getInstance();
+
+    private ListenerRegistration userProfileListener;
+    private ListenerRegistration leaderboardListener;
+    private ListenerRegistration ticketsListener;
+    private String listeningUid = "";
+
+    private UserProfile currentUser;
+    private int currentUserCampusRank = 0;
+    private int pendingVerificationCount = 0;
+
+    private final List<RestroomFacility> facilities = new ArrayList<>();
+    private final List<LeaderboardEntry> overallEntries = new ArrayList<>();
+    private final List<LeaderboardEntry> hostelEntries = new ArrayList<>();
+    private final List<LeaderboardEntry> facultyEntries = new ArrayList<>();
+    private final List<UserSubmission> userSubmissions = new ArrayList<>();
+
+    private Context appContext;
+
+    private DataManager() {
+        currentUser = new UserProfile("", "UM Resident", "", "STUDENT", "", "", "", 0, 0.0, 0, 0);
+        rebuildFacilitiesFromTickets(Collections.emptyList());
+    }
+
+    public static synchronized DataManager getInstance() {
+        if (instance == null) {
+            instance = new DataManager();
+        }
+        return instance;
+    }
+
+    public void addListener(OnDataChangeListener listener) {
+        if (listener != null && !listeners.contains(listener)) {
+            listeners.add(listener);
+        }
+    }
+
+    public void removeListener(OnDataChangeListener listener) {
+        listeners.remove(listener);
+    }
+
+    private void notifyListeners() {
+        for (OnDataChangeListener listener : new ArrayList<>(listeners)) {
+            if (listener != null) {
+                listener.onDataChanged();
+            }
+        }
+    }
+
+    /**
+     * Immediately hydrates from JieSyncSession SharedPreferences (0ms) and attaches
+     * real-time Firestore snapshot listeners for the signed-in user.
+     */
+    public synchronized void ensureListening(@NonNull Context context) {
+        this.appContext = context.getApplicationContext();
+
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        SharedPreferences prefs = appContext.getSharedPreferences(LoginScreen.PREFS_NAME, Context.MODE_PRIVATE);
+        String uid = (fbUser != null) ? fbUser.getUid() : prefs.getString(LoginScreen.KEY_UID, "");
+
+        hydrateCurrentUserFromPrefs(prefs, uid, fbUser != null ? fbUser.getEmail() : null);
+
+        if (uid == null || uid.isEmpty()) {
+            stopListening();
+            return;
+        }
+
+        if (uid.equals(listeningUid) && userProfileListener != null && leaderboardListener != null && ticketsListener != null) {
+            notifyListeners();
+            return;
+        }
+
+        detachListenersOnly();
+        listeningUid = uid;
+
+        // 1. Live current user profile: users/{uid}
+        userProfileListener = db.collection(COLLECTION_USERS).document(uid)
+                .addSnapshotListener((snapshot, error) -> {
+                    if (error != null) {
+                        Log.w(TAG, "users/{uid} listener error: " + error.getMessage());
+                        return;
+                    }
+                    if (snapshot != null && snapshot.exists()) {
+                        currentUser = parseUserProfile(snapshot, uid);
+                        syncUserToPrefs(currentUser);
+                        notifyListeners();
+                    }
+                });
+
+        // 2. Live campus leaderboard: users collection
+        leaderboardListener = db.collection(COLLECTION_USERS)
+                .addSnapshotListener((querySnapshot, error) -> {
+                    if (error != null) {
+                        Log.w(TAG, "users leaderboard listener error: " + error.getMessage());
+                        return;
+                    }
+                    if (querySnapshot != null) {
+                        rebuildLeaderboards(querySnapshot.getDocuments(), listeningUid);
+                        notifyListeners();
+                    }
+                });
+
+        // 3. Live tickets: drives Recent Reports (reporterUid == uid) + Heatmap active counts
+        ticketsListener = db.collection(COLLECTION_TICKETS)
+                .addSnapshotListener((querySnapshot, error) -> {
+                    if (error != null) {
+                        Log.w(TAG, "tickets listener error: " + error.getMessage());
+                        return;
+                    }
+                    if (querySnapshot != null) {
+                        List<DocumentSnapshot> docs = querySnapshot.getDocuments();
+                        rebuildUserSubmissions(docs, listeningUid);
+                        rebuildFacilitiesFromTickets(docs);
+                        notifyListeners();
+                    }
+                });
+    }
+
+    public synchronized void stopListening() {
+        detachListenersOnly();
+        listeningUid = "";
+        currentUserCampusRank = 0;
+        pendingVerificationCount = 0;
+        overallEntries.clear();
+        hostelEntries.clear();
+        facultyEntries.clear();
+        userSubmissions.clear();
+        currentUser = new UserProfile("", "UM Resident", "", "STUDENT", "", "", "", 0, 0.0, 0, 0);
+        rebuildFacilitiesFromTickets(Collections.emptyList());
+        notifyListeners();
+    }
+
+    private void detachListenersOnly() {
+        if (userProfileListener != null) {
+            userProfileListener.remove();
+            userProfileListener = null;
+        }
+        if (leaderboardListener != null) {
+            leaderboardListener.remove();
+            leaderboardListener = null;
+        }
+        if (ticketsListener != null) {
+            ticketsListener.remove();
+            ticketsListener = null;
+        }
+    }
+
+    private void hydrateCurrentUserFromPrefs(SharedPreferences prefs, @Nullable String uid, @Nullable String fallbackEmail) {
+        String name = prefs.getString(LoginScreen.KEY_FULL_NAME, "");
+        if (name.isEmpty()) name = "UM Resident";
+        String email = prefs.getString(LoginScreen.KEY_EMAIL, fallbackEmail != null ? fallbackEmail : "");
+        String role = prefs.getString(LoginScreen.KEY_ROLE, LoginScreen.ROLE_STUDENT);
+        String faculty = prefs.getString(LoginScreen.KEY_FACULTY, "");
+        String defaultZone = prefs.getString(LoginScreen.KEY_DEFAULT_ZONE, "");
+        String college = prefs.getString(LoginScreen.KEY_RESIDENTIAL_COLLEGE, defaultZone);
+        float waterSaved = prefs.getFloat(LoginScreen.KEY_WATER_SAVED, 0f);
+        int reports = prefs.getInt(LoginScreen.KEY_REPORTS_COUNT, 0);
+        int verifications = prefs.getInt(LoginScreen.KEY_VERIFICATIONS_COUNT, 0);
+        int xp = prefs.getInt(LoginScreen.KEY_XP, reports * 10 + verifications * 5);
+
+        currentUser = new UserProfile(uid != null ? uid : "", name, email, role,
+                college, faculty, defaultZone, xp, waterSaved, reports, verifications);
+        notifyListeners();
+    }
+
+    private void syncUserToPrefs(UserProfile profile) {
+        if (appContext == null || profile == null) return;
+        appContext.getSharedPreferences(LoginScreen.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(LoginScreen.KEY_UID, profile.getUid())
+                .putString(LoginScreen.KEY_EMAIL, profile.getEmail())
+                .putString(LoginScreen.KEY_FULL_NAME, profile.getName())
+                .putString(LoginScreen.KEY_ROLE, profile.getRole())
+                .putString(LoginScreen.KEY_FACULTY, profile.getFaculty())
+                .putString(LoginScreen.KEY_RESIDENTIAL_COLLEGE, profile.getCollege())
+                .putString(LoginScreen.KEY_DEFAULT_ZONE, profile.getDefaultZone())
+                .putInt(LoginScreen.KEY_XP, profile.getTotalXp())
+                .putFloat(LoginScreen.KEY_WATER_SAVED, (float) profile.getWaterSavedLiters())
+                .putInt(LoginScreen.KEY_REPORTS_COUNT, profile.getReportsCount())
+                .putInt(LoginScreen.KEY_VERIFICATIONS_COUNT, profile.getVerificationsCount())
+                .apply();
+    }
+
+    private UserProfile parseUserProfile(DocumentSnapshot doc, String fallbackUid) {
+        String uid = getStr(doc, LoginScreen.KEY_UID, fallbackUid);
+        String name = getStr(doc, LoginScreen.KEY_FULL_NAME, "UM Resident");
+        String email = getStr(doc, LoginScreen.KEY_EMAIL, "");
+        String role = getStr(doc, LoginScreen.KEY_ROLE, LoginScreen.ROLE_STUDENT);
+        String defaultZone = getStr(doc, LoginScreen.KEY_DEFAULT_ZONE, "");
+        String faculty = getStr(doc, LoginScreen.KEY_FACULTY, "");
+        String college = getStr(doc, LoginScreen.KEY_RESIDENTIAL_COLLEGE, defaultZone);
+
+        double waterSaved = getDouble(doc, LoginScreen.KEY_WATER_SAVED, 0.0);
+        int reports = getInt(doc, LoginScreen.KEY_REPORTS_COUNT, 0);
+        int verifications = getInt(doc, LoginScreen.KEY_VERIFICATIONS_COUNT, 0);
+
+        Long xpLong = doc.getLong(LoginScreen.KEY_XP);
+        int xp = (xpLong != null) ? xpLong.intValue() : (reports * 10 + verifications * 5);
+
+        return new UserProfile(uid, name, email, role, college, faculty, defaultZone,
+                xp, waterSaved, reports, verifications);
+    }
+
+    private void rebuildLeaderboards(List<DocumentSnapshot> userDocs, String myUid) {
+        List<UserProfile> profiles = new ArrayList<>();
+        for (DocumentSnapshot doc : userDocs) {
+            UserProfile p = parseUserProfile(doc, doc.getId());
+            // Rank UM Residents (Students) on community leaderboards
+            if (!LoginScreen.ROLE_STAFF.equalsIgnoreCase(p.getRole())) {
+                profiles.add(p);
+            }
+        }
+
+        // 1. Overall Individual Leaderboard
+        profiles.sort((a, b) -> {
+            int cmp = Integer.compare(b.getTotalXp(), a.getTotalXp());
+            if (cmp != 0) return cmp;
+            cmp = Double.compare(b.getWaterSavedLiters(), a.getWaterSavedLiters());
+            if (cmp != 0) return cmp;
+            return a.getName().compareToIgnoreCase(b.getName());
+        });
+
+        overallEntries.clear();
+        currentUserCampusRank = 0;
+        for (int i = 0; i < profiles.size(); i++) {
+            UserProfile p = profiles.get(i);
+            boolean isMe = !myUid.isEmpty() && myUid.equals(p.getUid());
+            if (isMe) {
+                currentUserCampusRank = i + 1;
+            }
+            String tag = !p.getCollegeDisplayLabel().isEmpty()
+                    ? p.getCollegeDisplayLabel()
+                    : p.getFaculty();
+            String displayName = isMe
+                    ? (p.getName() + " (You)")
+                    : (tag.isEmpty() ? p.getName() : p.getName() + " (" + tag + ")");
+            overallEntries.add(new LeaderboardEntry(
+                    i + 1, displayName, tag, "OVERALL",
+                    p.getTotalXp(), p.getWaterSavedLiters(), isMe));
+        }
+
+        // 2. Hostels (KK) Leaderboard — excludes OFF_CAMPUS & blank colleges
+        Map<String, int[]> hostelXpMap = new LinkedHashMap<>();
+        Map<String, Double> hostelWaterMap = new LinkedHashMap<>();
+        for (UserProfile p : profiles) {
+            String col = p.getCollege();
+            if (col == null || col.trim().isEmpty() || p.isOffCampus()) continue;
+            String key = col.trim().toUpperCase(Locale.ROOT);
+            hostelXpMap.computeIfAbsent(key, k -> new int[]{0})[0] += p.getTotalXp();
+            hostelWaterMap.put(key, hostelWaterMap.getOrDefault(key, 0.0) + p.getWaterSavedLiters());
+        }
+        String myCollegeKey = (currentUser != null && !currentUser.isOffCampus() && currentUser.getCollege() != null)
+                ? currentUser.getCollege().trim().toUpperCase(Locale.ROOT) : "";
+        hostelEntries.clear();
+        List<String> sortedHostels = new ArrayList<>(hostelXpMap.keySet());
+        sortedHostels.sort((a, b) -> {
+            int cmp = Integer.compare(hostelXpMap.get(b)[0], hostelXpMap.get(a)[0]);
+            if (cmp != 0) return cmp;
+            return Double.compare(hostelWaterMap.getOrDefault(b, 0.0), hostelWaterMap.getOrDefault(a, 0.0));
+        });
+        for (int i = 0; i < sortedHostels.size(); i++) {
+            String code = sortedHostels.get(i);
+            boolean isMine = !myCollegeKey.isEmpty() && myCollegeKey.equals(code);
+            String label = isMine ? (code + " (Your College)") : code;
+            hostelEntries.add(new LeaderboardEntry(
+                    i + 1, label, code, "HOSTEL",
+                    hostelXpMap.get(code)[0], hostelWaterMap.getOrDefault(code, 0.0), isMine));
+        }
+
+        // 3. Faculties Leaderboard — includes all students (both on-campus and Off-Campus!)
+        Map<String, int[]> facultyXpMap = new LinkedHashMap<>();
+        Map<String, Double> facultyWaterMap = new LinkedHashMap<>();
+        for (UserProfile p : profiles) {
+            String fac = p.getFaculty();
+            if (fac == null || fac.trim().isEmpty()) continue;
+            String key = fac.trim().toUpperCase(Locale.ROOT);
+            facultyXpMap.computeIfAbsent(key, k -> new int[]{0})[0] += p.getTotalXp();
+            facultyWaterMap.put(key, facultyWaterMap.getOrDefault(key, 0.0) + p.getWaterSavedLiters());
+        }
+        String myFacultyKey = (currentUser != null && currentUser.getFaculty() != null)
+                ? currentUser.getFaculty().trim().toUpperCase(Locale.ROOT) : "";
+        facultyEntries.clear();
+        List<String> sortedFaculties = new ArrayList<>(facultyXpMap.keySet());
+        sortedFaculties.sort((a, b) -> {
+            int cmp = Integer.compare(facultyXpMap.get(b)[0], facultyXpMap.get(a)[0]);
+            if (cmp != 0) return cmp;
+            return Double.compare(facultyWaterMap.getOrDefault(b, 0.0), facultyWaterMap.getOrDefault(a, 0.0));
+        });
+        for (int i = 0; i < sortedFaculties.size(); i++) {
+            String code = sortedFaculties.get(i);
+            boolean isMine = !myFacultyKey.isEmpty() && myFacultyKey.equals(code);
+            String label = isMine ? (code + " (Your Faculty)") : code;
+            facultyEntries.add(new LeaderboardEntry(
+                    i + 1, label, code, "FACULTY",
+                    facultyXpMap.get(code)[0], facultyWaterMap.getOrDefault(code, 0.0), isMine));
+        }
+    }
+
+    private void rebuildUserSubmissions(List<DocumentSnapshot> ticketDocs, String myUid) {
+        userSubmissions.clear();
+        if (myUid == null || myUid.isEmpty()) return;
+
+        for (DocumentSnapshot doc : ticketDocs) {
+            String reporterUid = doc.getString("reporterUid");
+            if (!myUid.equals(reporterUid)) continue;
+
+            String zone = getStr(doc, "zone", "UM Campus");
+            String block = getStr(doc, "block", "");
+            String stall = getStr(doc, "stallId", "");
+            String issueType = getStr(doc, "issueType", "Restroom Issue");
+            String status = getStr(doc, "status", "REPORTED");
+            double waterSaved = getDouble(doc, "estimatedWaterSavedLiters", 0.0);
+
+            String location = zone;
+            if (!block.isEmpty()) {
+                location += block.toLowerCase(Locale.ROOT).startsWith("block") ? (" " + block) : (" Block " + block);
+            }
+            if (!stall.isEmpty()) {
+                location += " • " + stall;
+            }
+
+            Timestamp createdTs = doc.getTimestamp("createdAt");
+            long createdMs = (createdTs != null) ? createdTs.toDate().getTime() : 0L;
+            String relativeTime = (createdMs > 0)
+                    ? DateUtils.getRelativeTimeSpanString(createdMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+                    : "Just now";
+
+            int xp = "RESOLVED".equalsIgnoreCase(status) ? 15 : 10;
+            userSubmissions.add(new UserSubmission(
+                    doc.getId(),
+                    zone + (block.isEmpty() ? "" : " " + block) + " • " + issueType,
+                    location,
+                    relativeTime,
+                    xp,
+                    waterSaved,
+                    status,
+                    createdMs
+            ));
+        }
+
+        // Sort newest-first client-side (avoids needing Firestore composite index)
+        userSubmissions.sort((a, b) -> Long.compare(b.getCreatedAtMillis(), a.getCreatedAtMillis()));
+    }
+
+    private void rebuildFacilitiesFromTickets(List<DocumentSnapshot> ticketDocs) {
+        Map<String, Integer> activeCounts = new HashMap<>();
+        Map<String, Boolean> urgentByZone = new HashMap<>();
+        int pendingVerif = 0;
+
+        for (DocumentSnapshot doc : ticketDocs) {
+            String status = getStr(doc, "status", "REPORTED").toUpperCase(Locale.ROOT);
+            if ("PENDING_VERIFICATION".equals(status)) {
+                pendingVerif++;
+            }
+            if ("RESOLVED".equals(status)) continue;
+
+            String zone = getStr(doc, "zone", "").toUpperCase(Locale.ROOT);
+            if (zone.isEmpty()) continue;
+
+            String normalizedKey = normalizeZoneKey(zone);
+            activeCounts.put(normalizedKey, activeCounts.getOrDefault(normalizedKey, 0) + 1);
+
+            boolean urgent = Boolean.TRUE.equals(doc.getBoolean("urgentDispatch"))
+                    || "CRITICAL".equalsIgnoreCase(getStr(doc, "severity", ""));
+            if (urgent) {
+                urgentByZone.put(normalizedKey, true);
+            }
+        }
+        this.pendingVerificationCount = pendingVerif;
+
+        facilities.clear();
+        facilities.add(buildFacility("F-101", "KK10 Block B Restrooms", "HOSTEL", "KK10", 12, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-102", "KK12 Block A Restrooms", "HOSTEL", "KK12", 10, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-103", "FSKTM Block A Restrooms", "ACADEMIC", "FSKTM", 15, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-104", "Faculty of Engineering Bldg E", "ACADEMIC", "ENG", 20, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-105", "KK1 Block C Restrooms", "HOSTEL", "KK1", 8, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-106", "Dewan Tunku Canselor (DTC)", "ACADEMIC", "DTC", 14, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-107", "Water Dispenser Station KK10", "WATER", "WATER_KK10", 4, activeCounts, urgentByZone));
+        facilities.add(buildFacility("F-108", "Faculty of Science Restrooms", "ACADEMIC", "SCIENCE", 18, activeCounts, urgentByZone));
+    }
+
+    private RestroomFacility buildFacility(String id, String name, String category, String tag, int total,
+                                           Map<String, Integer> activeCounts, Map<String, Boolean> urgentByZone) {
+        int active = activeCounts.getOrDefault(tag, 0);
+        int operational = Math.max(0, total - active);
+        boolean urgent = Boolean.TRUE.equals(urgentByZone.get(tag));
+        String status;
+        if (urgent) {
+            status = "URGENT_OVERFLOW";
+        } else if (active > 0) {
+            status = "MINOR_LEAK";
+        } else {
+            status = "OPERATIONAL";
+        }
+        double flowRate = urgent ? 1.5 : (active > 0 ? 0.6 : 0.0);
+        double hoursSaved = active > 0 ? active * 1.5 : 0.0;
+        String lastUpdate = active > 0 ? (active + " active ticket" + (active > 1 ? "s" : "")) : "All operational";
+        return new RestroomFacility(id, name, category, tag, total, operational, status,
+                active, flowRate, hoursSaved, lastUpdate);
+    }
+
+    private String normalizeZoneKey(String rawZone) {
+        if (rawZone.contains("KK10")) return "KK10";
+        if (rawZone.contains("KK12")) return "KK12";
+        if (rawZone.contains("KK1")) return "KK1";
+        if (rawZone.contains("FSKTM")) return "FSKTM";
+        if (rawZone.contains("ENG")) return "ENG";
+        if (rawZone.contains("SCIENCE")) return "SCIENCE";
+        if (rawZone.contains("DTC")) return "DTC";
+        return rawZone;
+    }
+
+    /**
+     * Submits a real restroom incident report to Firestore `tickets` (Kean Hong's schema)
+     * and atomically increments the reporter's `reportsCount`, `xp`, and `waterSavedLiters`.
+     */
+    public void submitIncidentReport(@NonNull Context context,
+                                     @NonNull String zone,
+                                     @NonNull String block,
+                                     @NonNull String floor,
+                                     @NonNull String stallId,
+                                     @NonNull String issueType,
+                                     @NonNull String description,
+                                     @NonNull String severity,
+                                     int severityScore,
+                                     boolean urgentDispatch,
+                                     @Nullable OnSubmitCallback callback) {
+        ensureListening(context);
+
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        String uid = (fbUser != null) ? fbUser.getUid() : LoginScreen.getCurrentUserId(context);
+        if (uid == null || uid.isEmpty()) {
+            if (callback != null) callback.onFailure("Please sign in first to submit a report.");
+            return;
+        }
+
+        double flowRateLpm = urgentDispatch ? 1.5 : (severityScore >= 4 ? 0.8 : 0.2);
+        double hoursSaved = urgentDispatch ? 2.0 : (severityScore >= 4 ? 1.5 : 1.0);
+        double estimatedWaterSaved = WaterSavingsCalculator.calculateWaterSavedLiters(flowRateLpm, hoursSaved);
+        final int xpAward = 10;
+
+        Timestamp now = Timestamp.now();
+        Map<String, Object> initialHistory = new HashMap<>();
+        initialHistory.put("status", "REPORTED");
+        initialHistory.put("changedBy", uid);
+        initialHistory.put("changedAt", now);
+
+        Map<String, Object> ticketData = new HashMap<>();
+        ticketData.put("reporterUid", uid);
+        ticketData.put("zone", zone);
+        ticketData.put("block", block);
+        ticketData.put("floor", floor);
+        ticketData.put("stallId", stallId);
+        ticketData.put("issueType", issueType);
+        ticketData.put("description", description);
+        ticketData.put("photoUrl", "");
+        ticketData.put("severity", severity);
+        ticketData.put("severityScore", severityScore);
+        ticketData.put("urgentDispatch", urgentDispatch);
+        ticketData.put("status", "REPORTED");
+        ticketData.put("estimatedWaterSavedLiters", estimatedWaterSaved);
+        ticketData.put("createdAt", now);
+        ticketData.put("updatedAt", now);
+        ticketData.put("statusHistory", Collections.singletonList(initialHistory));
+
+        db.collection(COLLECTION_TICKETS)
+                .add(ticketData)
+                .addOnSuccessListener(docRef -> {
+                    Map<String, Object> userUpdates = new HashMap<>();
+                    userUpdates.put(LoginScreen.KEY_REPORTS_COUNT, FieldValue.increment(1));
+                    userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
+                    userUpdates.put(LoginScreen.KEY_WATER_SAVED, FieldValue.increment(estimatedWaterSaved));
+
+                    db.collection(COLLECTION_USERS).document(uid)
+                            .set(userUpdates, SetOptions.merge())
+                            .addOnFailureListener(e -> Log.w(TAG, "Failed updating user XP stats: " + e.getMessage()));
+
+                    if (callback != null) {
+                        callback.onSuccess(docRef.getId(), xpAward, estimatedWaterSaved);
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    if (callback != null) {
+                        callback.onFailure(e.getLocalizedMessage() != null ? e.getLocalizedMessage() : "Could not submit report.");
+                    }
+                });
+    }
+
+    // ---- Getters (compatible with Edrian's API) ----
+
+    public UserProfile getCurrentUser() {
+        return currentUser;
+    }
+
+    public int getCurrentUserCampusRank() {
+        return currentUserCampusRank;
+    }
+
+    public int getPendingVerificationCount() {
+        return pendingVerificationCount;
+    }
+
+    public List<RestroomFacility> getFacilities(String categoryFilter, String searchQuery) {
+        List<RestroomFacility> filtered = new ArrayList<>();
+        String q = (searchQuery != null) ? searchQuery.trim().toLowerCase(Locale.ROOT) : "";
+
+        for (RestroomFacility f : facilities) {
+            boolean matchesCategory = categoryFilter == null
+                    || categoryFilter.isEmpty()
+                    || "ALL".equalsIgnoreCase(categoryFilter)
+                    || f.getCategory().equalsIgnoreCase(categoryFilter);
+
+            boolean matchesQuery = q.isEmpty()
+                    || f.getName().toLowerCase(Locale.ROOT).contains(q)
+                    || f.getLocationTag().toLowerCase(Locale.ROOT).contains(q);
+
+            if (matchesCategory && matchesQuery) {
+                filtered.add(f);
+            }
+        }
+        return filtered;
+    }
+
+    public double getTotalCampusWaterSavedLiters() {
+        double total = 0.0;
+        for (LeaderboardEntry entry : overallEntries) {
+            total += entry.getWaterSavedLiters();
+        }
+        if (total <= 0.0 && currentUser != null) {
+            total = currentUser.getWaterSavedLiters();
+        }
+        return total;
+    }
+
+    public List<LeaderboardEntry> getLeaderboard(String scope) {
+        if ("HOSTEL".equalsIgnoreCase(scope)) {
+            return new ArrayList<>(hostelEntries);
+        } else if ("FACULTY".equalsIgnoreCase(scope)) {
+            return new ArrayList<>(facultyEntries);
+        }
+        return new ArrayList<>(overallEntries);
+    }
+
+    public List<UserSubmission> getUserSubmissions() {
+        return new ArrayList<>(userSubmissions);
+    }
+
+    private String getStr(DocumentSnapshot doc, String key, String def) {
+        String v = doc.getString(key);
+        return (v != null && !v.trim().isEmpty()) ? v.trim() : def;
+    }
+
+    private double getDouble(DocumentSnapshot doc, String key, double def) {
+        Double v = doc.getDouble(key);
+        return v != null ? v : def;
+    }
+
+    private int getInt(DocumentSnapshot doc, String key, int def) {
+        Long v = doc.getLong(key);
+        return v != null ? v.intValue() : def;
+    }
+}

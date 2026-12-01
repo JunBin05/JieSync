@@ -32,6 +32,7 @@ import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputEditText;
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
+import my.edu.um.jiesync.data.DataManager;
 
 public class ReportIncidentScreen extends Fragment {
 
@@ -88,6 +89,7 @@ public class ReportIncidentScreen extends Fragment {
 
     private View cardOfflineDraftBanner;
     private TextView tvDraftSummary;
+    private Button btnSubmit;
 
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -129,7 +131,7 @@ public class ReportIncidentScreen extends Fragment {
         tvDraftSummary = view.findViewById(R.id.tv_draft_summary);
         View btnRestoreDraft = view.findViewById(R.id.btn_restore_draft);
 
-        Button btnSubmit = view.findViewById(R.id.btn_submit_report);
+        btnSubmit = view.findViewById(R.id.btn_submit_report);
 
         MaterialButton chipToilet = view.findViewById(R.id.chip_clogged_toilet);
         MaterialButton chipLeak = view.findViewById(R.id.chip_water_leak);
@@ -258,12 +260,84 @@ public class ReportIncidentScreen extends Fragment {
             return;
         }
 
-        clearOfflineDraft();
-        GlassBanner.show(getActivity(), "Report Dispatched (" + attachedPhotoCount + " photo"
-                + (attachedPhotoCount > 1 ? "s" : "") + ") • +10 XP");
-        if (getActivity() instanceof MainActivity) {
-            ((MainActivity) getActivity()).loadFragment(new HeatmapScreen());
+        String issueTag = resolveSelectedIssueTag();
+        String notes = (etIncidentNotes != null && etIncidentNotes.getText() != null)
+                ? etIncidentNotes.getText().toString().trim()
+                : "";
+        String severity = resolveSeverityForFault(selectedFaultIndex);
+        int severityScore = resolveSeverityScoreForFault(selectedFaultIndex);
+        boolean urgent = (severityScore >= 5);
+
+        if (btnSubmit != null) {
+            btnSubmit.setEnabled(false);
+            btnSubmit.setAlpha(0.72f);
         }
+
+        DataManager.getInstance().submitIncidentReport(
+                requireContext(),
+                selectedBuilding != null ? selectedBuilding : "UM Campus",
+                selectedBlock != null ? selectedBlock : "",
+                selectedFloor != null ? selectedFloor : "",
+                selectedStall != null ? selectedStall : "",
+                issueTag,
+                notes,
+                severity,
+                severityScore,
+                urgent,
+                new DataManager.OnSubmitCallback() {
+                    @Override
+                    public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
+                        if (!isAdded()) return;
+                        if (btnSubmit != null) {
+                            btnSubmit.setEnabled(true);
+                            btnSubmit.setAlpha(1f);
+                        }
+                        clearOfflineDraft();
+                        GlassBanner.show(getActivity(), "Report Dispatched (" + attachedPhotoCount + " photo"
+                                + (attachedPhotoCount > 1 ? "s" : "") + ") • +" + xpAwarded + " XP");
+                        if (getActivity() instanceof MainActivity) {
+                            ((MainActivity) getActivity()).loadFragment(new HeatmapScreen());
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                        if (!isAdded()) return;
+                        if (btnSubmit != null) {
+                            btnSubmit.setEnabled(true);
+                            btnSubmit.setAlpha(1f);
+                        }
+                        saveOfflineDraft();
+                        GlassBanner.show(getActivity(), "Queued offline • " + errorMessage);
+                    }
+                }
+        );
+    }
+
+    private String resolveSelectedIssueTag() {
+        if (selectedFaultIndex == FAULT_OTHER_INDEX) {
+            String custom = (etCustomIssue != null && etCustomIssue.getText() != null)
+                    ? etCustomIssue.getText().toString().trim()
+                    : "";
+            return custom.isEmpty() ? "Other Restroom Issue" : custom;
+        }
+        String[] labels = {"Toilet Overflow", "No Water Supply", "Broken Bidet", "Clogged Sink"};
+        if (selectedFaultIndex >= 0 && selectedFaultIndex < labels.length) {
+            return labels[selectedFaultIndex];
+        }
+        return "Restroom Issue";
+    }
+
+    private String resolveSeverityForFault(int index) {
+        if (index == 0) return "CRITICAL";
+        if (index == 1 || index == 2) return "HIGH";
+        return "MEDIUM";
+    }
+
+    private int resolveSeverityScoreForFault(int index) {
+        if (index == 0) return 5;
+        if (index == 1 || index == 2) return 4;
+        return 3;
     }
 
     private void runAiPhotoCaptureAndTriage() {
@@ -595,8 +669,36 @@ public class ReportIncidentScreen extends Fragment {
                     if (!isAdded()) return;
                     SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                     if (prefs.getBoolean(KEY_HAS_DRAFT, false)) {
-                        clearOfflineDraft();
-                        GlassBanner.show(getActivity(), "Back online • Offline report auto-synced (+10 XP)");
+                        String bldg = prefs.getString(KEY_BUILDING, "UM Campus");
+                        String blk = prefs.getString(KEY_BLOCK, "");
+                        String flr = prefs.getString(KEY_FLOOR, "");
+                        String stl = prefs.getString(KEY_STALL, "");
+                        int fIdx = prefs.getInt(KEY_FAULT_INDEX, 0);
+                        String custom = prefs.getString(KEY_CUSTOM_ISSUE, "");
+                        String notes = prefs.getString(KEY_NOTES, "");
+                        String[] labels = {"Toilet Overflow", "No Water Supply", "Broken Bidet", "Clogged Sink"};
+                        String issueTag = (fIdx == FAULT_OTHER_INDEX && !custom.isEmpty())
+                                ? custom
+                                : (fIdx >= 0 && fIdx < labels.length ? labels[fIdx] : "Restroom Issue");
+                        String severity = resolveSeverityForFault(fIdx);
+                        int score = resolveSeverityScoreForFault(fIdx);
+                        DataManager.getInstance().submitIncidentReport(
+                                requireContext(), bldg, blk, flr, stl, issueTag, notes,
+                                severity, score, score >= 5,
+                                new DataManager.OnSubmitCallback() {
+                                    @Override
+                                    public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
+                                        if (!isAdded()) return;
+                                        clearOfflineDraft();
+                                        GlassBanner.show(getActivity(), "Back online • Offline report auto-synced (+" + xpAwarded + " XP)");
+                                    }
+
+                                    @Override
+                                    public void onFailure(String errorMessage) {
+                                        // Keep draft until next connectivity event
+                                    }
+                                }
+                        );
                     }
                 });
             }

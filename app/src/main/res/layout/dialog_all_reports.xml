@@ -42,11 +42,12 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tv_all_reports_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:text="18 Total"
+                android:text="0 Total"
                 android:textColor="@color/emerald_green"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -80,63 +81,11 @@
                     app:strokeWidth="0dp">
 
                     <LinearLayout
+                        android:id="@+id/ll_all_reports_list"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="16dp">
-
-                        <!-- Report 1 -->
-                        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="KK10 Block B • Toilet Overflow" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentEnd="true" android:text="Pending Verify" android:textColor="?attr/colorPrimary" android:textSize="11sp" android:textStyle="bold" />
-                        </RelativeLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Today, 10:12 AM • +10 XP • Cubicle 2" android:textColor="?android:attr/textColorSecondary" android:textSize="12sp" />
-
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="12dp" android:background="?attr/colorOutline" />
-
-                        <!-- Report 2 -->
-                        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="FSKTM Block A • Sink Tap Leak" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentEnd="true" android:text="Resolved" android:textColor="@color/emerald_green" android:textSize="11sp" android:textStyle="bold" />
-                        </RelativeLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Yesterday • 180 L saved • +15 XP" android:textColor="?android:attr/textColorSecondary" android:textSize="12sp" />
-
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="12dp" android:background="?attr/colorOutline" />
-
-                        <!-- Report 3 -->
-                        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="KK12 Block A • Broken Bidet Hose" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentEnd="true" android:text="In Repair" android:textColor="@color/pill_amber_text" android:textSize="11sp" android:textStyle="bold" />
-                        </RelativeLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="2 days ago • JPPHB Plumbing A assigned" android:textColor="?android:attr/textColorSecondary" android:textSize="12sp" />
-
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="12dp" android:background="?attr/colorOutline" />
-
-                        <!-- Report 4 -->
-                        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="KK10 Block C • Running Flush Valve" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentEnd="true" android:text="Resolved" android:textColor="@color/emerald_green" android:textSize="11sp" android:textStyle="bold" />
-                        </RelativeLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="5 days ago • 320 L saved • +15 XP" android:textColor="?android:attr/textColorSecondary" android:textSize="12sp" />
-
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="12dp" android:background="?attr/colorOutline" />
-
-                        <!-- Report 5 -->
-                        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="UM Main Library • Clogged Sink" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentEnd="true" android:text="Resolved" android:textColor="@color/emerald_green" android:textSize="11sp" android:textStyle="bold" />
-                        </RelativeLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="1 week ago • 95 L saved • +10 XP" android:textColor="?android:attr/textColorSecondary" android:textSize="12sp" />
-
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="12dp" android:background="?attr/colorOutline" />
-
-                        <!-- Report 6 -->
-                        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="KK10 Block B • Dry Shower Pipe" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentEnd="true" android:text="Resolved" android:textColor="@color/emerald_green" android:textSize="11sp" android:textStyle="bold" />
-                        </RelativeLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="2 weeks ago • 140 L saved • +10 XP" android:textColor="?android:attr/textColorSecondary" android:textSize="12sp" />
-                    </LinearLayout>
+                        android:padding="16dp" />
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
