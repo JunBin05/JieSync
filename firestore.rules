@@ -40,11 +40,16 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return resource.data.status != 'RESOLVED'
         && request.resource.data.status == resource.data.status
-        && changed.hasOnly(['upvoterUids', 'upvoteCount', 'updatedAt', 'photoUrls', 'photoUrl'])
+        && request.auth.uid != resource.data.get('reporterUid', '')
+        && changed.hasOnly(['upvoterUids', 'upvoteCount', 'updatedAt', 'photoUrls', 'photoUrl', 'description', 'urgentDispatch'])
         && changed.hasAll(['upvoterUids', 'upvoteCount'])
         && request.auth.uid in request.resource.data.upvoterUids
         && !(request.auth.uid in resource.data.get('upvoterUids', []))
-        && request.resource.data.upvoteCount == resource.data.get('upvoteCount', 0) + 1;
+        && request.resource.data.upvoteCount == resource.data.get('upvoteCount', 0) + 1
+        && (
+          !changed.hasAny(['urgentDispatch']) ||
+          (request.resource.data.upvoteCount >= 3 && request.resource.data.urgentDispatch == true)
+        );
     }
 
     function isResidentVerification() {

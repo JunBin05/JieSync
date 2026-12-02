@@ -109,10 +109,19 @@ public final class AiTriageService {
                                             @Nullable Uri photoUri,
                                             @Nullable String locationContext,
                                             @NonNull Callback callback) {
+        analyzeRestroomPhoto(context, photoUri, locationContext, null, callback);
+    }
+
+    public static void analyzeRestroomPhoto(@NonNull Context context,
+                                            @Nullable Uri photoUri,
+                                            @Nullable String locationContext,
+                                            @Nullable String userNotes,
+                                            @NonNull Callback callback) {
         final Context appCtx = context.getApplicationContext();
         final String loc = (locationContext != null && !locationContext.trim().isEmpty())
                 ? locationContext.trim()
                 : "the selected UM restroom";
+        final String notes = (userNotes != null) ? userNotes.trim() : "";
 
         EXECUTOR.execute(() -> {
             AiTriageResult result = null;
@@ -129,13 +138,13 @@ public final class AiTriageService {
                     if (!cloudProxyUnavailableThisSession) {
                         String idToken = fetchFirebaseIdTokenSync();
                         if (idToken != null && !idToken.isEmpty()) {
-                            result = tryCloudFunctionProxy(base64, idToken, loc);
+                            result = tryCloudFunctionProxy(base64, idToken, loc, notes);
                         }
                     }
                     if (result == null) {
                         String apiKey = BuildConfig.GEMINI_API_KEY != null ? BuildConfig.GEMINI_API_KEY.trim() : "";
                         if (!apiKey.isEmpty()) {
-                            result = tryGeminiVisionCloud(base64, apiKey, loc);
+                            result = tryGeminiVisionCloud(base64, apiKey, loc, notes);
                         }
                     }
                 }
@@ -146,7 +155,7 @@ public final class AiTriageService {
                     Thread.sleep(550);
                 } catch (InterruptedException ignored) {
                 }
-                result = analyzeOnDeviceBitmap(appCtx, photoUri, loc);
+                result = analyzeOnDeviceBitmap(appCtx, photoUri, loc, notes);
             }
 
             final AiTriageResult finalResult = result;
@@ -167,7 +176,7 @@ public final class AiTriageService {
     }
 
     @Nullable
-    private static AiTriageResult tryCloudFunctionProxy(String base64, String idToken, String loc) {
+    private static AiTriageResult tryCloudFunctionProxy(String base64, String idToken, String loc, String userNotes) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(CLOUD_PROXY_URL).openConnection();
@@ -181,7 +190,8 @@ public final class AiTriageService {
             JSONObject body = new JSONObject()
                     .put("imageBase64", base64)
                     .put("mimeType", "image/jpeg")
-                    .put("locationContext", loc);
+                    .put("locationContext", loc)
+                    .put("userNotes", userNotes);
 
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(body.toString().getBytes(StandardCharsets.UTF_8));
@@ -214,7 +224,7 @@ public final class AiTriageService {
     }
 
     @Nullable
-    private static AiTriageResult tryGeminiVisionCloud(String base64, String apiKey, String loc) {
+    private static AiTriageResult tryGeminiVisionCloud(String base64, String apiKey, String loc, String userNotes) {
         HttpURLConnection conn = null;
         try {
             String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey;
@@ -225,21 +235,26 @@ public final class AiTriageService {
             conn.setReadTimeout(20000);
             conn.setDoOutput(true);
 
+            String notesContext = (userNotes != null && !userNotes.isEmpty())
+                    ? "Resident's text/voice description: \"" + userNotes.replace("\"", "'") + "\". "
+                      + "Use BOTH the visual evidence in the photo AND the resident's description (including non-visual faults like no water, weak pressure, broken lock, odor, or intermittent leaks) to decide the true issue, severity, and urgency. "
+                    : "No extra text description was provided; analyze strictly from what is visible in the photo. ";
+
             String prompt = "You are a campus facility & sanitation AI inspector at Universiti Malaya (" + loc + "). "
                     + "First, verify if the photo actually shows a restroom, toilet, bidet, sink, shower, pipe, floor drain, or water dispenser (isValidFacilityPhoto). "
                     + "If the photo is a selfie, face, laptop, pet, food, blank dark frame, or unrelated non-facility scene, set isValidFacilityPhoto=false and provide a clear, polite rejectionReason telling the student to capture the restroom or water dispenser issue. "
-                    + "If isValidFacilityPhoto=true, inspect the attached photo and decide what real restroom/water issue (or condition) is shown. "
+                    + "If isValidFacilityPhoto=true, " + notesContext
                     + "Choose faultIndex: "
                     + "0='Toilet Overflow', 1='Broken Bidet Leak', 2='Clogged Sink', 3='Dry Shower / No Water', "
                     + "or 4='Other' (for any other issue such as broken door lock, leaking pipe, broken flush, faulty tap, water dispenser issue, dirty floor, or non-plumbing fixture). "
-                    + "Set severity strictly based on actual water waste & hygiene risk: CRITICAL (score 5, active overflow/burst), "
-                    + "HIGH (score 4, continuous leak/no water), MEDIUM (score 3, clog/broken fixture), LOW (score 1-2, minor cosmetic or no active damage). "
+                    + "Set severity strictly based on actual water waste, sanitation & safety risk across all inputs: CRITICAL (score 5, active overflow/burst/flooding), "
+                    + "HIGH (score 4, continuous leak/no water/unusable cubicle), MEDIUM (score 3, clog/broken fixture/slow drain), LOW (score 1-2, minor cosmetic or routine check). "
                     + "Reply strictly with raw JSON only: "
                     + "{\"isValidFacilityPhoto\":true|false,\"rejectionReason\":\"\","
                     + "\"faultIndex\":0..4,\"issueTag\":\"Concise 2-4 word fault name\",\"severity\":\"CRITICAL|HIGH|MEDIUM|LOW\","
                     + "\"severityScore\":1..5,\"urgentDispatch\":true|false,\"confidence\":75..99,"
-                    + "\"routingNote\":\"1 concise sentence explaining why this severity and dispatch priority was assigned based on what is visible in the photo\","
-                    + "\"note\":\"1 concise maintenance instruction sentence describing what is visible in the photo at " + loc + "\"}";
+                    + "\"routingNote\":\"1 concise sentence explaining why this severity and dispatch priority was assigned based on photo and description\","
+                    + "\"note\":\"1 concise maintenance summary sentence for JPPHB contractors at " + loc + "\"}";
 
             JSONObject inlineData = new JSONObject()
                     .put("mimeType", "image/jpeg")
@@ -320,7 +335,34 @@ public final class AiTriageService {
                 isValid, rejectionReason);
     }
 
-    private static AiTriageResult analyzeOnDeviceBitmap(Context context, @Nullable Uri photoUri, String loc) {
+    private static AiTriageResult analyzeOnDeviceBitmap(Context context, @Nullable Uri photoUri, String loc, String userNotes) {
+        String lowerNotes = userNotes != null ? userNotes.toLowerCase(Locale.ROOT) : "";
+        if (!lowerNotes.isEmpty()) {
+            if (lowerNotes.contains("overflow") || lowerNotes.contains("flood") || lowerNotes.contains("burst")) {
+                return new AiTriageResult(0, "Toilet Overflow", "CRITICAL", 5, true, 88,
+                        slaLabelForSeverity("CRITICAL", true),
+                        defaultRoutingForSeverity("CRITICAL", true),
+                        defaultNoteForIndex(0, loc), OFFLINE_ENGINE_LABEL);
+            }
+            if (lowerNotes.contains("no water") || lowerNotes.contains("dry") || lowerNotes.contains("no pressure")) {
+                return new AiTriageResult(3, "Dry Shower / No Water", "HIGH", 4, false, 86,
+                        slaLabelForSeverity("HIGH", false),
+                        defaultRoutingForSeverity("HIGH", false),
+                        defaultNoteForIndex(3, loc), OFFLINE_ENGINE_LABEL);
+            }
+            if (lowerNotes.contains("bidet") || lowerNotes.contains("leak") || lowerNotes.contains("spray") || lowerNotes.contains("pipe")) {
+                return new AiTriageResult(1, "Broken Bidet Leak", "HIGH", 4, true, 87,
+                        slaLabelForSeverity("HIGH", true),
+                        defaultRoutingForSeverity("HIGH", true),
+                        defaultNoteForIndex(1, loc), OFFLINE_ENGINE_LABEL);
+            }
+            if (lowerNotes.contains("clog") || lowerNotes.contains("choke") || lowerNotes.contains("sink") || lowerNotes.contains("drain")) {
+                return new AiTriageResult(2, "Clogged Sink", "MEDIUM", 3, false, 85,
+                        slaLabelForSeverity("MEDIUM", false),
+                        defaultRoutingForSeverity("MEDIUM", false),
+                        defaultNoteForIndex(2, loc), OFFLINE_ENGINE_LABEL);
+            }
+        }
         Bitmap bmp = decodeSampledBitmap(context, photoUri);
         if (bmp == null) {
             return new AiTriageResult(0, "Toilet Overflow", "CRITICAL", 5, true, 90,

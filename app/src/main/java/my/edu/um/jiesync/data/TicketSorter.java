@@ -51,6 +51,7 @@ public final class TicketSorter {
             .thenComparing((Ticket t) -> !t.isUrgentDispatch())
             .thenComparing(Ticket::getSeverity)
             .thenComparing(Ticket::getSeverityScore, Comparator.reverseOrder())
+            .thenComparing(Ticket::getUpvoteCount, Comparator.reverseOrder())
             .thenComparing(Ticket::getCreatedAt, Comparator.nullsLast(Comparator.<java.util.Date>naturalOrder()))
             .thenComparing(Ticket::getId);
 

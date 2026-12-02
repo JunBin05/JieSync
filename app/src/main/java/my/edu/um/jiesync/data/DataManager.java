@@ -188,6 +188,11 @@ public class DataManager {
                     if (snapshot != null && snapshot.exists()) {
                         currentUser = parseUserProfile(snapshot, uid);
                         syncUserToPrefs(currentUser);
+                        if (snapshot.getLong(LoginScreen.KEY_XP) == null) {
+                            Map<String, Object> xpBackfill = new HashMap<>();
+                            xpBackfill.put(LoginScreen.KEY_XP, currentUser.getTotalXp());
+                            db.collection(COLLECTION_USERS).document(uid).set(xpBackfill, SetOptions.merge());
+                        }
                         notifyListeners();
                     }
                 });
@@ -348,13 +353,25 @@ public class DataManager {
 
     private void rebuildLeaderboards(List<DocumentSnapshot> userDocs, String myUid) {
         List<UserProfile> profiles = new ArrayList<>();
+        boolean foundMeInDocs = false;
         for (DocumentSnapshot doc : userDocs) {
             UserProfile p = parseUserProfile(doc, doc.getId());
             // Rank UM Residents (Students) only — exclude Staff and System Admin accounts
             if (!LoginScreen.ROLE_STAFF.equalsIgnoreCase(p.getRole())
                     && !LoginScreen.ROLE_ADMIN.equalsIgnoreCase(p.getRole())) {
                 profiles.add(p);
+                if (!myUid.isEmpty() && myUid.equals(p.getUid())) {
+                    foundMeInDocs = true;
+                }
             }
+        }
+        // If current student has a missing/0 XP doc not yet returned by top-60 query, include them cleanly
+        if (!foundMeInDocs && !myUid.isEmpty() && currentUser != null
+                && !LoginScreen.ROLE_STAFF.equalsIgnoreCase(currentUser.getRole())
+                && !LoginScreen.ROLE_ADMIN.equalsIgnoreCase(currentUser.getRole())
+                && userDocs.size() < 60) {
+            profiles.add(currentUser);
+            foundMeInDocs = true;
         }
 
         // 1. Overall Individual Leaderboard
@@ -367,7 +384,7 @@ public class DataManager {
         });
 
         overallEntries.clear();
-        currentUserCampusRank = 0;
+        currentUserCampusRank = (!foundMeInDocs && userDocs.size() >= 60) ? -1 : 0;
         for (int i = 0; i < profiles.size(); i++) {
             UserProfile p = profiles.get(i);
             boolean isMe = !myUid.isEmpty() && myUid.equals(p.getUid());
@@ -577,11 +594,20 @@ public class DataManager {
     }
 
     /**
-     * Upvotes an existing open ticket (+3 XP once per UID) and optionally attaches an additional photo.
+     * Upvotes an existing open ticket (+3 XP once per UID, blocked for original reporter),
+     * auto-escalates to urgentDispatch at >= 3 upvotes, and optionally appends an extra photo or note.
      */
     public void upvoteTicket(@NonNull Context context,
                              @NonNull String ticketId,
                              @Nullable Uri optionalPhotoUri,
+                             @Nullable OnSubmitCallback callback) {
+        upvoteTicket(context, ticketId, optionalPhotoUri, null, callback);
+    }
+
+    public void upvoteTicket(@NonNull Context context,
+                             @NonNull String ticketId,
+                             @Nullable Uri optionalPhotoUri,
+                             @Nullable String optionalAddOnNote,
                              @Nullable OnSubmitCallback callback) {
         ensureListening(context);
         FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
@@ -605,24 +631,25 @@ public class DataManager {
                                 return ref.getDownloadUrl();
                             })
                             .addOnSuccessListener(uri -> commitUpvoteTransaction(
-                                    uid, ticketId, uri != null ? uri.toString() : null, callback))
+                                    uid, ticketId, uri != null ? uri.toString() : null, optionalAddOnNote, callback))
                             .addOnFailureListener(err -> {
                                 String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpeg);
                                 commitUpvoteTransaction(uid, ticketId,
-                                        fallbackDataUri.isEmpty() ? null : fallbackDataUri, callback);
+                                        fallbackDataUri.isEmpty() ? null : fallbackDataUri, optionalAddOnNote, callback);
                             });
                 } catch (Exception e) {
-                    mainHandler.post(() -> commitUpvoteTransaction(uid, ticketId, null, callback));
+                    mainHandler.post(() -> commitUpvoteTransaction(uid, ticketId, null, optionalAddOnNote, callback));
                 }
             });
         } else {
-            commitUpvoteTransaction(uid, ticketId, null, callback);
+            commitUpvoteTransaction(uid, ticketId, null, optionalAddOnNote, callback);
         }
     }
 
     private void commitUpvoteTransaction(@NonNull String uid,
                                          @NonNull String ticketId,
                                          @Nullable String uploadedPhotoUrl,
+                                         @Nullable String optionalAddOnNote,
                                          @Nullable OnSubmitCallback callback) {
         DocumentReference ticketRef = db.collection(COLLECTION_TICKETS).document(ticketId);
         db.<Void>runTransaction(transaction -> {
@@ -634,16 +661,34 @@ public class DataManager {
                     if (TicketStatus.RESOLVED.name().equalsIgnoreCase(status)) {
                         throw new IllegalStateException("This ticket is already resolved.");
                     }
+                    String reporterUid = getStr(snap, Ticket.FIELD_REPORTER_UID, "");
+                    if (uid.equals(reporterUid)) {
+                        throw new IllegalStateException("You reported this ticket — other residents can upvote to boost priority.");
+                    }
                     List<String> upvoters = getStrList(snap, Ticket.FIELD_UPVOTER_UIDS);
                     if (upvoters.contains(uid)) {
                         throw new IllegalStateException("You have already upvoted this report.");
                     }
                     upvoters.add(uid);
+                    int newCount = getInt(snap, Ticket.FIELD_UPVOTE_COUNT, 0) + 1;
 
                     Map<String, Object> updates = new HashMap<>();
                     updates.put(Ticket.FIELD_UPVOTER_UIDS, upvoters);
-                    updates.put(Ticket.FIELD_UPVOTE_COUNT, getInt(snap, Ticket.FIELD_UPVOTE_COUNT, 0) + 1);
+                    updates.put(Ticket.FIELD_UPVOTE_COUNT, newCount);
                     updates.put(Ticket.FIELD_UPDATED_AT, Timestamp.now());
+                    if (newCount >= 3) {
+                        updates.put(Ticket.FIELD_URGENT_DISPATCH, true);
+                    }
+
+                    if (optionalAddOnNote != null && !optionalAddOnNote.trim().isEmpty()) {
+                        String existingDesc = getStr(snap, Ticket.FIELD_DESCRIPTION, "");
+                        String addon = "• Resident update: " + optionalAddOnNote.trim();
+                        String merged = existingDesc.isEmpty() ? addon : (existingDesc + "\n" + addon);
+                        if (merged.length() > 800) {
+                            merged = merged.substring(0, 800);
+                        }
+                        updates.put(Ticket.FIELD_DESCRIPTION, merged);
+                    }
 
                     if (uploadedPhotoUrl != null && !uploadedPhotoUrl.trim().isEmpty()) {
                         List<String> photoUrls = getStrList(snap, Ticket.FIELD_PHOTO_URLS);

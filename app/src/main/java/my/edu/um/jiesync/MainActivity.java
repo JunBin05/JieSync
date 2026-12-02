@@ -306,6 +306,7 @@ public class MainActivity extends AppCompatActivity {
         if (contentRoot == null) return false;
         String[] overlayTags = {
                 "jiesync_photo_viewer",
+                "jiesync_upvote_sheet",
                 "jiesync_my_reports_sheet",
                 "jiesync_ops_resolved_sheet",
                 "jiesync_ops_option_picker",

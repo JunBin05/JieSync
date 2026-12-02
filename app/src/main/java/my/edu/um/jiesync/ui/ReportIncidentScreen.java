@@ -175,8 +175,11 @@ public class ReportIncidentScreen extends Fragment {
 
     private MaterialCardView pillAiSeverityBg;
     private TextView tvAiSeverityPill;
+    private TextView tvAiDetectedIssue;
     private TextView tvAiSlaText;
     private TextView tvAiRoutingNote;
+    private MaterialButton btnReanalyzeAi;
+    private String aiDetectedIssueTag = "";
     private MaterialButton[] categoryChips;
     private View tilCustomIssue;
     private TextInputEditText etCustomIssue;
@@ -223,8 +226,10 @@ public class ReportIncidentScreen extends Fragment {
 
         pillAiSeverityBg = view.findViewById(R.id.pill_ai_severity_bg);
         tvAiSeverityPill = view.findViewById(R.id.tv_ai_severity_pill);
+        tvAiDetectedIssue = view.findViewById(R.id.tv_ai_detected_issue);
         tvAiSlaText = view.findViewById(R.id.tv_ai_sla_text);
         tvAiRoutingNote = view.findViewById(R.id.tv_ai_routing_note);
+        btnReanalyzeAi = view.findViewById(R.id.btn_reanalyze_ai);
         tilCustomIssue = view.findViewById(R.id.til_custom_issue);
         etCustomIssue = view.findViewById(R.id.et_custom_issue);
         etIncidentNotes = view.findViewById(R.id.et_incident_notes);
@@ -324,6 +329,16 @@ public class ReportIncidentScreen extends Fragment {
         if (btnVoiceNote != null) {
             UiMotion.attachSpringPress(btnVoiceNote);
             btnVoiceNote.setOnClickListener(v -> launchVoiceRecognition());
+        }
+        if (btnReanalyzeAi != null) {
+            UiMotion.attachSpringPress(btnReanalyzeAi);
+            btnReanalyzeAi.setOnClickListener(v -> {
+                if (attachedPhotoCount <= 0) {
+                    GlassBanner.show(getActivity(), "Capture or pick a photo first");
+                    return;
+                }
+                runAiPhotoCaptureAndTriage();
+            });
         }
 
         if (btnRestoreDraft != null) {
@@ -495,6 +510,9 @@ public class ReportIncidentScreen extends Fragment {
     }
 
     private String resolveSelectedIssueTag() {
+        if (aiDetectedIssueTag != null && !aiDetectedIssueTag.trim().isEmpty()) {
+            return aiDetectedIssueTag.trim();
+        }
         if (selectedFaultIndex == FAULT_OTHER_INDEX) {
             String custom = (etCustomIssue != null && etCustomIssue.getText() != null)
                     ? etCustomIssue.getText().toString().trim()
@@ -594,6 +612,9 @@ public class ReportIncidentScreen extends Fragment {
                     hasVoiceAttached = true;
                     if (btnVoiceNote != null) btnVoiceNote.setText("Voice Added ✓");
                     GlassBanner.show(getActivity(), "Voice transcribed into notes");
+                    if (attachedPhotoCount > 0 && !isAiAnalyzing) {
+                        runAiPhotoCaptureAndTriage();
+                    }
                     return;
                 }
             }
@@ -633,10 +654,15 @@ public class ReportIncidentScreen extends Fragment {
                         ? selectedBuilding + (selectedBlock != null ? " " + selectedBlock : "") + (selectedFloor != null ? " (" + selectedFloor + ")" : "")
                         : "the selected UM restroom");
 
+        String currentNotes = (etIncidentNotes != null && etIncidentNotes.getText() != null)
+                ? etIncidentNotes.getText().toString().trim()
+                : "";
+
         AiTriageService.analyzeRestroomPhoto(
                 requireContext(),
                 findFirstRealPhotoUri(),
                 loc,
+                currentNotes,
                 result -> {
                     if (!isAdded() || token != aiRequestToken) return;
                     isAiAnalyzing = false;
@@ -703,6 +729,7 @@ public class ReportIncidentScreen extends Fragment {
         }
 
         if (cardAiRejection != null) cardAiRejection.setVisibility(View.GONE);
+        if (btnReanalyzeAi != null) btnReanalyzeAi.setVisibility(View.VISIBLE);
         if (btnSubmit != null) {
             btnSubmit.setEnabled(true);
             btnSubmit.setAlpha(1f);
@@ -711,17 +738,15 @@ public class ReportIncidentScreen extends Fragment {
 
         lastAiConfidenceLabel = result.engineLabel + " • " + result.confidencePercent + "% confidence";
         selectedFaultIndex = Math.max(0, Math.min(FAULT_OTHER_INDEX, result.faultIndex));
+        aiDetectedIssueTag = (result.issueTag != null && !result.issueTag.trim().isEmpty())
+                ? result.issueTag.trim()
+                : AiTriageService.issueTagForIndex(selectedFaultIndex);
         activeSeverity = result.severity;
         activeSeverityScore = result.severityScore;
         activeUrgentDispatch = result.urgentDispatch;
 
-        styleCategoryChips(selectedFaultIndex);
-        if (tilCustomIssue != null) {
-            tilCustomIssue.setVisibility(selectedFaultIndex == FAULT_OTHER_INDEX ? View.VISIBLE : View.GONE);
-        }
-        if (selectedFaultIndex == FAULT_OTHER_INDEX && etCustomIssue != null
-                && result.issueTag != null && !result.issueTag.isEmpty()) {
-            etCustomIssue.setText(result.issueTag);
+        if (tvAiDetectedIssue != null) {
+            tvAiDetectedIssue.setText(aiDetectedIssueTag);
         }
 
         bindSeverityCard(result.severity, result.severityScore, result.slaText, result.routingNote);
@@ -1083,41 +1108,63 @@ public class ReportIncidentScreen extends Fragment {
         }
 
         cardDuplicateGuard.setVisibility(View.VISIBLE);
+        String myUid = LoginScreen.getCurrentUserId(requireContext());
+        boolean isMyReport = myUid != null && !myUid.isEmpty() && myUid.equals(openTicket.getReporterUid());
+        boolean alreadyUpvoted = myUid != null && !myUid.isEmpty() && openTicket.getUpvoterUids().contains(myUid);
+
         if (tvDuplicateTicketInfo != null) {
             int upvotes = openTicket.getUpvoteCount();
-            tvDuplicateTicketInfo.setText(openTicket.getDisplayCode() + " • " + openTicket.getIssueLabel()
-                    + " (" + upvotes + " upvote" + (upvotes == 1 ? "" : "s") + ")");
+            String extra = isMyReport
+                    ? "You reported this ticket • Track progress on Heatmap"
+                    : (upvotes + " upvote" + (upvotes == 1 ? "" : "s") + " • ≥3 upvotes escalates to Urgent");
+            tvDuplicateTicketInfo.setText(openTicket.getDisplayCode() + " • " + openTicket.getIssueLabel() + "\n" + extra);
         }
         if (btnUpvoteDuplicate != null) {
-            btnUpvoteDuplicate.setEnabled(true);
-            btnUpvoteDuplicate.setAlpha(1f);
-            btnUpvoteDuplicate.setText("Upvote Active Ticket (+3 XP)");
-            btnUpvoteDuplicate.setOnClickListener(v -> {
+            if (isMyReport) {
                 btnUpvoteDuplicate.setEnabled(false);
-                btnUpvoteDuplicate.setAlpha(0.7f);
-                DataManager.getInstance().upvoteTicket(
-                        requireContext(),
-                        openTicket.getId(),
-                        findFirstRealPhotoUri(),
-                        new DataManager.OnSubmitCallback() {
-                            @Override
-                            public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
-                                if (!isAdded()) return;
-                                btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
-                                btnUpvoteDuplicate.setAlpha(0.85f);
-                                GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
-                            }
+                btnUpvoteDuplicate.setAlpha(0.65f);
+                btnUpvoteDuplicate.setText("Your Active Report (Cannot Self-Upvote)");
+                btnUpvoteDuplicate.setOnClickListener(null);
+            } else if (alreadyUpvoted) {
+                btnUpvoteDuplicate.setEnabled(false);
+                btnUpvoteDuplicate.setAlpha(0.75f);
+                btnUpvoteDuplicate.setText("Already Upvoted ✓");
+                btnUpvoteDuplicate.setOnClickListener(null);
+            } else {
+                btnUpvoteDuplicate.setEnabled(true);
+                btnUpvoteDuplicate.setAlpha(1f);
+                btnUpvoteDuplicate.setText("Upvote & Add Note/Photo (+3 XP)");
+                btnUpvoteDuplicate.setOnClickListener(v -> {
+                    btnUpvoteDuplicate.setEnabled(false);
+                    btnUpvoteDuplicate.setAlpha(0.7f);
+                    String addOnNote = (etIncidentNotes != null && etIncidentNotes.getText() != null)
+                            ? etIncidentNotes.getText().toString().trim()
+                            : "";
+                    DataManager.getInstance().upvoteTicket(
+                            requireContext(),
+                            openTicket.getId(),
+                            findFirstRealPhotoUri(),
+                            addOnNote,
+                            new DataManager.OnSubmitCallback() {
+                                @Override
+                                public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
+                                    if (!isAdded()) return;
+                                    btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
+                                    btnUpvoteDuplicate.setAlpha(0.85f);
+                                    GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
+                                }
 
-                            @Override
-                            public void onFailure(String errorMessage) {
-                                if (!isAdded()) return;
-                                btnUpvoteDuplicate.setEnabled(true);
-                                btnUpvoteDuplicate.setAlpha(1f);
-                                GlassBanner.show(getActivity(), errorMessage);
+                                @Override
+                                public void onFailure(String errorMessage) {
+                                    if (!isAdded()) return;
+                                    btnUpvoteDuplicate.setEnabled(true);
+                                    btnUpvoteDuplicate.setAlpha(1f);
+                                    GlassBanner.show(getActivity(), errorMessage);
+                                }
                             }
-                        }
-                );
-            });
+                    );
+                });
+            }
         }
     }
 

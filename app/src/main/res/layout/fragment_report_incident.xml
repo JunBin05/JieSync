@@ -275,7 +275,7 @@
             android:visibility="gone"
             app:cardBackgroundColor="@color/pill_amber_bg"
             app:cardCornerRadius="18dp"
-            app:cardElevation="2dp"
+            app:cardElevation="0dp"
             app:strokeColor="@color/pill_amber_text"
             app:strokeWidth="1dp">
 
@@ -549,11 +549,98 @@
             android:id="@+id/tv_pre_capture_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:gravity="center"
-            android:text="Take a photo above — AI will automatically classify severity and draft your report."
+            android:text="Add a photo + optional description or voice note — Gemini AI evaluates everything to assign priority."
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
+
+        <!-- Resident Description + Voice Note (Always visible so AI analyzes Photo + Description together) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="Describe Issue (Optional)"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_voice_note"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:backgroundTint="@color/glass_track_fill"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Voice Note"
+                android:textAllCaps="false"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_mic"
+                app:iconGravity="textStart"
+                app:iconPadding="4dp"
+                app:iconSize="14dp"
+                app:iconTint="?attr/colorPrimary" />
+        </LinearLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/til_incident_notes"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            app:boxBackgroundColor="@color/glass_card_fill"
+            app:boxCornerRadiusBottomEnd="16dp"
+            app:boxCornerRadiusBottomStart="16dp"
+            app:boxCornerRadiusTopEnd="16dp"
+            app:boxCornerRadiusTopStart="16dp"
+            app:boxStrokeColor="@color/glass_card_stroke"
+            app:boxStrokeWidth="1dp">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_incident_notes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:hint="e.g. No water coming out, pipe leaking behind sink, door lock broken..."
+                android:inputType="textMultiLine|textCapSentences"
+                android:minLines="2"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textColorHint="?android:attr/textColorSecondary"
+                android:textSize="13sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_reanalyze_ai"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="@color/pill_blue_bg"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="Re-analyze Photo + Notes with AI"
+            android:textAllCaps="false"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:cornerRadius="17dp" />
 
         <!-- AI ANALYZING LOADING CARD (Shown ONLY while Gemini Vision is running) -->
         <com.google.android.material.card.MaterialCardView
@@ -617,7 +704,7 @@
             android:visibility="gone"
             app:cardBackgroundColor="@color/pill_red_bg"
             app:cardCornerRadius="20dp"
-            app:cardElevation="2dp"
+            app:cardElevation="0dp"
             app:strokeColor="@color/pill_red_text"
             app:strokeWidth="1dp">
 
@@ -727,58 +814,41 @@
                     </LinearLayout>
 
                     <TextView
-                        android:id="@+id/tv_ai_sla_text"
+                        android:id="@+id/tv_ai_detected_issue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="SLA Target: 1h Urgent Dispatch"
+                        android:text="Detected Issue"
                         android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="15sp"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_ai_sla_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="SLA Target: 1h Urgent Dispatch"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tv_ai_routing_note"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="4dp"
                         android:text="Active water waste detected — auto-routed to urgent JPPHB queue."
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="12sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Detected Issue Tag (AI Pre-Selected; User Can Adjust If Misclassified) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:text="Detected Issue Tag"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Tap to adjust"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
+            <!-- Legacy manual fault override chips hidden (AI strictly determines category & severity from photo + notes) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:clipToPadding="false"
-                android:scrollbars="none">
+                android:visibility="gone">
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -790,171 +860,49 @@
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:text="Toilet Overflow"
-                        android:textAllCaps="false"
-                        android:textSize="12sp"
-                        app:cornerRadius="19dp" />
+                        android:text="Toilet Overflow" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/chip_water_leak"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:text="Broken Bidet Leak"
-                        android:textAllCaps="false"
-                        android:textSize="12sp"
-                        app:cornerRadius="19dp" />
+                        android:text="Broken Bidet Leak" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/chip_pipe_burst"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:text="Clogged Sink"
-                        android:textAllCaps="false"
-                        android:textSize="12sp"
-                        app:cornerRadius="19dp" />
+                        android:text="Clogged Sink" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/chip_no_water"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:text="Dry Shower / No Water"
-                        android:textAllCaps="false"
-                        android:textSize="12sp"
-                        app:cornerRadius="19dp" />
+                        android:text="Dry Shower / No Water" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/chip_other_issue"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:text="+ Other"
-                        android:textAllCaps="false"
-                        android:textSize="12sp"
-                        app:cornerRadius="19dp" />
+                        android:text="+ Other" />
                 </LinearLayout>
             </HorizontalScrollView>
 
-            <!-- Custom Issue Input (revealed when "+ Other" is selected) -->
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/til_custom_issue"
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:visibility="gone"
-                app:boxBackgroundColor="@color/glass_card_fill"
-                app:boxCornerRadiusBottomEnd="14dp"
-                app:boxCornerRadiusBottomStart="14dp"
-                app:boxCornerRadiusTopEnd="14dp"
-                app:boxCornerRadiusTopStart="14dp"
-                app:boxStrokeColor="?attr/colorPrimary"
-                app:boxStrokeWidth="1dp">
+                android:visibility="gone">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/et_custom_issue"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Specify issue (e.g. Broken door lock, Slippery floor)"
-                    android:inputType="textCapSentences"
-                    android:maxLines="1"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textColorHint="?android:attr/textColorSecondary"
-                    android:textSize="13sp" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <!-- AI-Drafted Editable Notes + Optional Voice Note (FR2.2) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:text="AI-Suggested Note"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_voice_note"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:backgroundTint="@color/glass_track_fill"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="Voice Note"
-                    android:textAllCaps="false"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="16dp"
-                    app:icon="@drawable/ic_mic"
-                    app:iconGravity="textStart"
-                    app:iconPadding="4dp"
-                    app:iconSize="14dp"
-                    app:iconTint="?attr/colorPrimary" />
-            </LinearLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/til_incident_notes"
-                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                app:boxBackgroundColor="@color/glass_card_fill"
-                app:boxCornerRadiusBottomEnd="16dp"
-                app:boxCornerRadiusBottomStart="16dp"
-                app:boxCornerRadiusTopEnd="16dp"
-                app:boxCornerRadiusTopStart="16dp"
-                app:boxStrokeColor="@color/glass_card_stroke"
-                app:boxStrokeWidth="1dp">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/et_incident_notes"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="top|start"
-                    android:hint="Optional details for JPPHB contractor..."
-                    android:inputType="textMultiLine|textCapSentences"
-                    android:minLines="2"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textColorHint="?android:attr/textColorSecondary"
-                    android:textSize="13sp" />
+                    android:layout_height="wrap_content" />
             </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
 

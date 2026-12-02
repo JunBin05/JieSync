@@ -54,6 +54,15 @@ public class TicketSorterTest {
     }
 
     @Test
+    public void urgency_breaksTiesByHigherUpvotesThenOldestReport() {
+        Ticket lowUpvotesOlder = ticket("older-0", Severity.HIGH, false, TicketStatus.REPORTED, 50).setUpvoteCount(0);
+        Ticket highUpvotesNewer = ticket("newer-2", Severity.HIGH, false, TicketStatus.REPORTED, 5).setUpvoteCount(2);
+        List<String> ids = idsSortedBy(TicketSorter.SortMode.URGENCY, lowUpvotesOlder, highUpvotesNewer);
+
+        assertEquals(Arrays.asList("newer-2", "older-0"), ids);
+    }
+
+    @Test
     public void location_usesNaturalOrderAndGroundFloorFirst() {
         Ticket kk10 = ticket("kk10", Severity.LOW, false, TicketStatus.REPORTED, 1).setZone("KK10").setBlock("A").setFloor("1");
         Ticket kk2Floor1 = ticket("kk2-1", Severity.LOW, false, TicketStatus.REPORTED, 1).setZone("KK2").setBlock("A").setFloor("1");

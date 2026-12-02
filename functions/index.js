@@ -111,7 +111,7 @@ exports.triageRestroomPhoto = onRequest({ region: "asia-southeast1", cors: true 
     return;
   }
 
-  const { imageBase64, mimeType = "image/jpeg", locationContext = "the selected UM restroom" } = req.body || {};
+  const { imageBase64, mimeType = "image/jpeg", locationContext = "the selected UM restroom", userNotes = "" } = req.body || {};
   if (!imageBase64 || typeof imageBase64 !== "string") {
     res.status(400).json({ error: "imageBase64 is required" });
     return;
@@ -125,19 +125,23 @@ exports.triageRestroomPhoto = onRequest({ region: "asia-southeast1", cors: true 
   }
 
   const loc = String(locationContext || "the selected UM restroom").trim() || "the selected UM restroom";
+  const cleanNotes = String(userNotes || "").trim().replace(/"/g, "'");
+  const notesClause = cleanNotes
+    ? `Resident's text/voice description: "${cleanNotes}". Combine BOTH the visual evidence in the photo AND the resident's description to determine the true issue, severity, and urgency. `
+    : "No extra text description was provided; analyze strictly from what is visible in the photo. ";
   const prompt =
     `You are a campus facility & sanitation AI inspector at Universiti Malaya (${loc}). ` +
     "First, verify if the photo actually shows a restroom, toilet, bidet, sink, shower, pipe, floor drain, or water dispenser (isValidFacilityPhoto). " +
     "If the photo is a selfie, face, laptop, pet, food, blank dark frame, or unrelated non-facility scene, set isValidFacilityPhoto=false and provide a clear, polite rejectionReason telling the student to capture the restroom or water dispenser issue. " +
-    "If isValidFacilityPhoto=true, inspect the attached photo and decide what real restroom/water issue (or condition) is shown. " +
+    `If isValidFacilityPhoto=true, ${notesClause}` +
     "Choose faultIndex: 0='Toilet Overflow', 1='Broken Bidet Leak', 2='Clogged Sink', 3='Dry Shower / No Water', or 4='Other'. " +
-    "Set severity strictly based on actual water waste & hygiene risk: CRITICAL (score 5, active overflow/burst), HIGH (score 4, continuous leak/no water), MEDIUM (score 3, clog/broken fixture), LOW (score 1-2, minor cosmetic or no active damage). " +
+    "Set severity strictly based on actual water waste, sanitation & safety risk across all inputs: CRITICAL (score 5, active overflow/burst/flooding), HIGH (score 4, continuous leak/no water/unusable stall), MEDIUM (score 3, clog/broken fixture), LOW (score 1-2, minor cosmetic or no active damage). " +
     "Reply strictly with raw JSON only: " +
     '{"isValidFacilityPhoto":true|false,"rejectionReason":"",' +
     '"faultIndex":0..4,"issueTag":"Concise 2-4 word fault name","severity":"CRITICAL|HIGH|MEDIUM|LOW",' +
     '"severityScore":1..5,"urgentDispatch":true|false,"confidence":75..99,' +
     '"routingNote":"1 concise sentence explaining why this severity and dispatch priority was assigned",' +
-    `"note":"1 concise maintenance instruction sentence describing what is visible at ${loc}"}`;
+    `"note":"1 concise maintenance instruction sentence describing the issue at ${loc}"}`;
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;

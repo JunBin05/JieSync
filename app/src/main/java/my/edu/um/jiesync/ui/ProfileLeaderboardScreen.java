@@ -278,7 +278,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         }
         int campusRank = dm.getCurrentUserCampusRank();
         if (tvRankStat != null) {
-            tvRankStat.setText(campusRank > 0 ? ("#" + campusRank) : "—");
+            tvRankStat.setText(campusRank > 0 ? ("#" + campusRank) : (campusRank < 0 ? "#60+" : "—"));
         }
 
         // 2. Recent Reports (top 2 newest, or clean empty state)
@@ -725,8 +725,14 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
             inner.setOrientation(LinearLayout.VERTICAL);
             inner.setPadding(dp(14), dp(12), dp(14), dp(12));
 
-            RelativeLayout top = new RelativeLayout(requireContext());
+            LinearLayout top = new LinearLayout(requireContext());
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
             TextView tvTitle = new TextView(requireContext());
+            LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            titleLp.setMarginEnd(dp(8));
+            tvTitle.setLayoutParams(titleLp);
             tvTitle.setText(title);
             tvTitle.setTextColor(textPrimary);
             tvTitle.setTextSize(14f);
@@ -738,10 +744,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
             tvBadge.setTextColor(done ? emerald : primary);
             tvBadge.setTextSize(11f);
             tvBadge.setTypeface(null, Typeface.BOLD);
-            RelativeLayout.LayoutParams badgeLp = new RelativeLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            badgeLp.addRule(RelativeLayout.ALIGN_PARENT_END);
-            top.addView(tvBadge, badgeLp);
+            top.addView(tvBadge);
             inner.addView(top);
 
             TextView tvDesc = new TextView(requireContext());
