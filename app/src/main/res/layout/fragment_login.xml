@@ -66,7 +66,7 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="13sp" />
 
-            <!-- Liquid Glass Segmented Control (Sign In vs Create Account) -->
+            <!-- Liquid Glass Segmented Control (UM Resident vs Maintenance Staff) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
@@ -94,7 +94,7 @@
                         android:insetBottom="0dp"
                         android:maxLines="1"
                         android:paddingHorizontal="6dp"
-                        android:text="Sign In"
+                        android:text="@string/role_community"
                         android:textAllCaps="false"
                         android:textColor="?android:attr/textColorPrimary"
                         android:textSize="13sp"
@@ -115,7 +115,7 @@
                         android:insetBottom="0dp"
                         android:maxLines="1"
                         android:paddingHorizontal="6dp"
-                        android:text="@string/action_create_account"
+                        android:text="@string/role_operations"
                         android:textAllCaps="false"
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="13sp"

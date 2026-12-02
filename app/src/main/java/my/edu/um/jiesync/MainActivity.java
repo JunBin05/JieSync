@@ -336,12 +336,14 @@ public class MainActivity extends AppCompatActivity {
         return false;
     }
 
-    private void updateChromeForFragment(Fragment fragment) {
+    private void updateChromeForFragment(@Nullable Fragment fragment) {
         String role = LoginScreen.getCurrentUserRole(this);
         boolean isResidentRole = LoginScreen.ROLE_STUDENT.equalsIgnoreCase(role);
-        boolean showStudentDock = isResidentRole
-                && !(fragment instanceof LoginScreen)
-                && !(fragment instanceof OperationsQueueScreen);
+        boolean isResidentDestination = (fragment instanceof HeatmapScreen)
+                || (fragment instanceof ReportIncidentScreen)
+                || (fragment instanceof ProfileLeaderboardScreen)
+                || (fragment instanceof VerifyFixScreen);
+        boolean showStudentDock = isResidentRole && isResidentDestination;
         setDockVisible(showStudentDock);
 
         if (bottomNav != null && showStudentDock) {

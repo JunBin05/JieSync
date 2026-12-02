@@ -17,13 +17,14 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Floating Apple Liquid Glass Capsule Dock -->
+    <!-- Floating Apple Liquid Glass Capsule Dock (hidden until a Resident screen is active) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/dock_container"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="14dp"
+        android:visibility="gone"
         app:cardBackgroundColor="@color/glass_dock_fill"
         app:cardCornerRadius="32dp"
         app:cardElevation="8dp"

@@ -121,6 +121,8 @@ public class LoginScreen extends Fragment {
 
     private static final boolean STRICT_UM_DOMAIN_ONLY = true;
 
+    private enum ToggleGroup { COMMUNITY, OPERATIONS }
+    private ToggleGroup selectedGroup = ToggleGroup.COMMUNITY;
     private boolean isRegisterMode = false;
 
     private String selectedFacultyCode = "";
@@ -243,22 +245,31 @@ public class LoginScreen extends Fragment {
 
         if (btnRoleCommunity != null) {
             btnRoleCommunity.setOnClickListener(v -> {
-                if (isRegisterMode) {
-                    setRegisterMode(false);
-                }
+                selectedGroup = ToggleGroup.COMMUNITY;
+                clearErrors();
+                updateRoleUI();
             });
         }
 
         if (btnRoleOperations != null) {
             btnRoleOperations.setOnClickListener(v -> {
-                if (!isRegisterMode) {
-                    setRegisterMode(true);
+                selectedGroup = ToggleGroup.OPERATIONS;
+                clearErrors();
+                if (isRegisterMode) {
+                    setRegisterMode(false);
                 }
+                updateRoleUI();
             });
         }
 
         if (tvRegister != null) {
-            tvRegister.setOnClickListener(v -> setRegisterMode(!isRegisterMode));
+            tvRegister.setOnClickListener(v -> {
+                if (selectedGroup == ToggleGroup.COMMUNITY) {
+                    setRegisterMode(!isRegisterMode);
+                } else {
+                    showBanner("Contact JPPHB Facilities Office to activate your maintenance account.");
+                }
+            });
         }
 
         if (tvForgotPassword != null) {
@@ -267,7 +278,7 @@ public class LoginScreen extends Fragment {
 
         if (btnLogin != null) {
             btnLogin.setOnClickListener(v -> {
-                if (isRegisterMode) {
+                if (isRegisterMode && selectedGroup == ToggleGroup.COMMUNITY) {
                     handleRegistration();
                 } else {
                     handleLogin();
@@ -291,7 +302,7 @@ public class LoginScreen extends Fragment {
         if (btnLogin != null) {
             btnLogin.setText(register ? R.string.action_create_account : R.string.action_login);
         }
-        updateRoleUI();
+        updateRegisterLinkText();
     }
 
     private void handleLogin() {
@@ -451,10 +462,21 @@ public class LoginScreen extends Fragment {
                         int verificationsCount = verifLong != null ? verifLong.intValue() : 0;
                         int xp = xpLong != null ? xpLong.intValue() : (reportsCount * 10 + verificationsCount * 5);
 
+                        if (selectedGroup == ToggleGroup.OPERATIONS && ROLE_STUDENT.equals(role)) {
+                            showInlineError("Access denied: this account is registered as a UM Resident, not Maintenance Staff.");
+                            mAuth.signOut();
+                            return;
+                        }
+
                         saveSessionToPrefs(uid, email, fullName, role, faculty, residentialCollege, defaultZone, xp, waterSaved, reportsCount, verificationsCount);
                         routeByRole(role);
                     } else {
                         String inferredRole = ROLE_STUDENT;
+                        if (selectedGroup == ToggleGroup.OPERATIONS) {
+                            showInlineError("Access denied: this account is not provisioned as Maintenance Staff.");
+                            mAuth.signOut();
+                            return;
+                        }
                         saveSessionToPrefs(uid, fallbackEmail != null ? fallbackEmail : "", "UM User", inferredRole, "", COLLEGE_OFF_CAMPUS, "FSKTM", 0, 0.0, 0, 0);
                         routeByRole(inferredRole);
                     }
@@ -544,7 +566,7 @@ public class LoginScreen extends Fragment {
         String uid = currentUser != null ? currentUser.getUid() : getCurrentUserId(activity);
         DataManager.getInstance().stopListening();
         activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
-        activity.getSupportFragmentManager().popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
+        activity.getSupportFragmentManager().popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
         activity.loadFragment(new LoginScreen(), false);
         PushTokenManager.clearTokenAndSignOut(uid);
     }
@@ -831,13 +853,12 @@ public class LoginScreen extends Fragment {
         int activeText = resolveThemeColor(android.R.attr.textColorPrimary);
         int inactiveText = resolveThemeColor(android.R.attr.textColorSecondary);
 
-        applySegmentStyle(btnRoleCommunity, !isRegisterMode, activeBg, activeText, inactiveText);
-        applySegmentStyle(btnRoleOperations, isRegisterMode, activeBg, activeText, inactiveText);
+        boolean isResident = (selectedGroup == ToggleGroup.COMMUNITY);
+        applySegmentStyle(btnRoleCommunity, isResident, activeBg, activeText, inactiveText);
+        applySegmentStyle(btnRoleOperations, !isResident, activeBg, activeText, inactiveText);
 
         if (tilEmail != null) {
-            tilEmail.setHint(isRegisterMode
-                    ? getString(R.string.hint_email)
-                    : "UM Email (@siswa.um.edu.my or @um.edu.my)");
+            tilEmail.setHint(getString(isResident ? R.string.hint_email : R.string.hint_email_staff));
         }
 
         updateRegisterLinkText();
@@ -846,9 +867,13 @@ public class LoginScreen extends Fragment {
     private void updateRegisterLinkText() {
         if (tvRegister == null || !isAdded()) return;
 
+        boolean isResident = (selectedGroup == ToggleGroup.COMMUNITY);
         String fullText;
         String accentPart;
-        if (isRegisterMode) {
+        if (!isResident) {
+            fullText = getString(R.string.hint_register_staff);
+            accentPart = "Contact JPPHB Admin";
+        } else if (isRegisterMode) {
             fullText = getString(R.string.hint_already_have_account);
             accentPart = "Log In";
         } else {
