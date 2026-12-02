@@ -31,9 +31,10 @@
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16) !important;
   }
   .leaflet-control-attribution {
-    font-size: 9px !important;
+    font-size: 8.5px !important;
+    line-height: 1.2 !important;
     background: rgba(255,255,255,0.68) !important;
-    padding: 1px 5px !important;
+    padding: 1px 4px !important;
   }
   body.dark .leaflet-control-attribution {
     background: rgba(15,23,42,0.72) !important;
@@ -85,16 +86,47 @@
     font-weight: 800;
   }
   .um-pin.active .um-badge { background: #F59E0B; }
+  .um-pin.water { padding: 4px 6px; }
+  /* Zoomed out: collapse pills to dot + badge so dense pins don't pile up
+     and the exact location stays readable. */
+  #map.compact .um-pin-label { display: none; }
+  #map.compact .um-pin { padding: 3px; gap: 3px; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <script>
   const UM_CENTER = [3.1225, 101.6548];
+  const COMPACT_BELOW_ZOOM = 14.8;
   let map = null;
   let markersLayer = null;
+  let zoneBounds = null;
+  let didInitialFit = false;
+  let isInteractiveMap = false;
+
+  function fitToZones(animate) {
+    if (!map || !zoneBounds || !zoneBounds.isValid()) return false;
+    // WebView may still be laid out at 0x0 (hidden tab); fitting then would lock in a bogus zoom.
+    const size = map.getSize();
+    if (size.x < 50 || size.y < 50) return false;
+    map.fitBounds(zoneBounds, {
+      paddingTopLeft: isInteractiveMap ? [44, 130] : [26, 48],
+      paddingBottomRight: isInteractiveMap ? [44, 96] : [26, 48],
+      maxZoom: 16.5,
+      animate: !!animate
+    });
+    return true;
+  }
+
+  function syncCompactMode() {
+    if (!map) return;
+    const el = document.getElementById('map');
+    if (map.getZoom() < COMPACT_BELOW_ZOOM) el.classList.add('compact');
+    else el.classList.remove('compact');
+  }
 
   function initMap(interactive, isDark) {
+    isInteractiveMap = !!interactive;
     if (isDark) document.body.classList.add('dark');
     else document.body.classList.remove('dark');
 
@@ -114,7 +146,7 @@
       center: UM_CENTER,
       zoom: interactive ? 15.1 : 14.5,
       zoomSnap: 0.1,
-      minZoom: 14,
+      minZoom: interactive ? 14 : 13,
       maxZoom: 18,
       zoomControl: false,
       dragging: interactive,
@@ -122,8 +154,13 @@
       scrollWheelZoom: interactive,
       doubleClickZoom: interactive,
       boxZoom: false,
-      attributionControl: interactive
+      attributionControl: false
     });
+
+    L.control.attribution({
+      position: 'bottomright',
+      prefix: false
+    }).addTo(map);
 
     if (interactive) {
       L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -131,10 +168,12 @@
 
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
+      attribution: '&copy; OSM'
     }).addTo(map);
 
     markersLayer = L.layerGroup().addTo(map);
+    map.on('zoomend', syncCompactMode);
+    syncCompactMode();
     return true;
   }
 
@@ -149,14 +188,17 @@
       return;
     }
 
+    const latLngs = [];
     zones.forEach(function(z) {
       const cls = z.status === 'URGENT_OVERFLOW' ? 'urgent'
                 : (z.status === 'MINOR_LEAK' ? 'active' : 'healthy');
-      const displayLabel = z.tag === 'WATER_KK10' ? '💧 KK10' : z.tag;
+      const isWater = z.tag === 'WATER_KK10';
       const countHtml = z.activeCount > 0 ? '<span class="um-badge">' + z.activeCount + '</span>' : '';
-      const html = '<div class="um-pin ' + cls + '">'
+      // Water points get a compact droplet marker; the full name is shown in the facility sheet on tap.
+      const labelHtml = isWater ? '<span>💧</span>' : '<span class="um-pin-label">' + z.tag + '</span>';
+      const html = '<div class="um-pin ' + cls + (isWater ? ' water' : '') + '">'
                  + '<span class="um-pin-dot"></span>'
-                 + '<span>' + displayLabel + '</span>'
+                 + labelHtml
                  + countHtml
                  + '</div>';
       const icon = L.divIcon({
@@ -164,7 +206,10 @@
         html: html,
         iconSize: [0, 0]
       });
-      const marker = L.marker([z.lat, z.lng], { icon: icon }).addTo(markersLayer);
+      // Keep urgent pins on top when labels overlap.
+      const zIndexOffset = cls === 'urgent' ? 1000 : (cls === 'active' ? 500 : 0);
+      const marker = L.marker([z.lat, z.lng], { icon: icon, zIndexOffset: zIndexOffset }).addTo(markersLayer);
+      latLngs.push([z.lat, z.lng]);
       marker.on('click', function() {
         if (window.JieSyncMap && window.JieSyncMap.onZoneClicked) {
           window.JieSyncMap.onZoneClicked(z.tag);
@@ -173,10 +218,16 @@
     });
 
     map.invalidateSize();
+    if (latLngs.length > 0) {
+      zoneBounds = L.latLngBounds(latLngs);
+      // Only auto-fit once so live ticket updates don't yank the camera while the user is panning.
+      if (!didInitialFit && fitToZones(false)) didInitialFit = true;
+    }
   }
 
   function recenterUm() {
-    if (map) {
+    if (!map) return;
+    if (!fitToZones(true)) {
       map.setView(UM_CENTER, 15.1, { animate: true });
     }
   }

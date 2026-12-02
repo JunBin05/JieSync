@@ -3,6 +3,7 @@ package my.edu.um.jiesync.data;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.Timestamp;
@@ -25,6 +26,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import my.edu.um.jiesync.util.ImageCompressor;
+
 /**
  * Module 4 backend on Firebase:
  *  - Firestore "tickets" collection with live snapshot listeners (real-time status sync)
@@ -46,6 +49,11 @@ public class FirestoreTicketRepository implements TicketRepository {
 
     private final FirebaseFirestore db = FirebaseFirestore.getInstance();
     private final FirebaseStorage storage = FirebaseStorage.getInstance();
+
+    public FirestoreTicketRepository() {
+        storage.setMaxUploadRetryTimeMillis(4000L);
+        storage.setMaxOperationRetryTimeMillis(4000L);
+    }
 
     // ---- FR4.1: live queue -----------------------------------------------------------------
 
@@ -105,6 +113,13 @@ public class FirestoreTicketRepository implements TicketRepository {
     public void advanceStatus(@NonNull String ticketId, @NonNull TicketStatus expectedStatus,
                               @NonNull String staffUid, @NonNull String staffName,
                               @NonNull Callback callback) {
+        advanceStatus(ticketId, expectedStatus, staffUid, staffName, false, callback);
+    }
+
+    @Override
+    public void advanceStatus(@NonNull String ticketId, @NonNull TicketStatus expectedStatus,
+                              @NonNull String staffUid, @NonNull String staffName, boolean isAdmin,
+                              @NonNull Callback callback) {
         if (!expectedStatus.canStaffAdvance() || expectedStatus.requiresProofPhoto()) {
             callback.onFailure(new IllegalArgumentException(
                     "Staff can't move a ticket from " + expectedStatus.getLabel() + " without a proof photo."));
@@ -115,6 +130,13 @@ public class FirestoreTicketRepository implements TicketRepository {
         db.<Void>runTransaction(transaction -> {
                     DocumentSnapshot snapshot = transaction.get(ticketRef);
                     TicketStatus next = requireStatus(snapshot, expectedStatus).next();
+
+                    if (expectedStatus == TicketStatus.DISPATCHED && !isAdmin) {
+                        String assignedUid = asString(snapshot.get(Ticket.FIELD_ASSIGNED_STAFF_UID));
+                        if (assignedUid != null && !assignedUid.trim().isEmpty() && !staffUid.equals(assignedUid)) {
+                            throw new TicketUpdateException("This ticket is assigned to another technician.");
+                        }
+                    }
 
                     Map<String, Object> updates = statusChange(next, staffUid);
                     if (next == TicketStatus.DISPATCHED) {
@@ -135,6 +157,14 @@ public class FirestoreTicketRepository implements TicketRepository {
     public void completeWithProof(@NonNull String ticketId, @NonNull byte[] jpegBytes,
                                   @NonNull String staffUid, @NonNull String staffName,
                                   @NonNull Callback callback) {
+        completeWithProof(ticketId, jpegBytes, staffUid, staffName, null, false, callback);
+    }
+
+    @Override
+    public void completeWithProof(@NonNull String ticketId, @NonNull byte[] jpegBytes,
+                                  @NonNull String staffUid, @NonNull String staffName,
+                                  @Nullable String contractorNote, boolean isAdmin,
+                                  @NonNull Callback callback) {
         DocumentReference ticketRef = db.collection(Ticket.COLLECTION).document(ticketId);
         StorageReference photoRef = storage.getReference()
                 .child(PROOF_PHOTO_FOLDER)
@@ -146,25 +176,101 @@ public class FirestoreTicketRepository implements TicketRepository {
                 .setCustomMetadata("uploadedBy", staffUid)
                 .build();
 
-        // 1) upload photo  ->  2) get its download URL  ->  3) update the ticket in a transaction
+        // 1) Try Cloud Storage -> 2) fallback to compact Firestore data-URI if Storage bucket isn't enabled -> 3) update ticket transaction
         photoRef.putBytes(jpegBytes, metadata)
                 .continueWithTask(upload -> {
                     throwIfFailed(upload);
                     return photoRef.getDownloadUrl();
                 })
-                .continueWithTask(urlTask -> {
-                    throwIfFailed(urlTask);
-                    Uri downloadUrl = urlTask.getResult();
-                    return db.<Void>runTransaction(transaction -> {
-                        DocumentSnapshot snapshot = transaction.get(ticketRef);
-                        requireStatus(snapshot, TicketStatus.IN_REPAIR);
+                .addOnSuccessListener(downloadUrl -> commitProofTransaction(ticketRef, downloadUrl.toString(), staffUid, contractorNote, isAdmin, callback))
+                .addOnFailureListener(storageErr -> {
+                    String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpegBytes);
+                    if (fallbackDataUri.isEmpty()) {
+                        callback.onFailure(storageErr);
+                        return;
+                    }
+                    commitProofTransaction(ticketRef, fallbackDataUri, staffUid, contractorNote, isAdmin, callback);
+                });
+    }
 
-                        Map<String, Object> updates = statusChange(TicketStatus.PENDING_VERIFICATION, staffUid);
-                        updates.put(Ticket.FIELD_PROOF_PHOTO_URL, downloadUrl.toString());
-                        updates.put(Ticket.FIELD_COMPLETED_AT, FieldValue.serverTimestamp());
-                        transaction.update(ticketRef, updates);
-                        return null;
-                    });
+    private void commitProofTransaction(@NonNull DocumentReference ticketRef,
+                                        @NonNull String proofUrlOrDataUri,
+                                        @NonNull String staffUid,
+                                        @Nullable String contractorNote,
+                                        boolean isAdmin,
+                                        @NonNull Callback callback) {
+        db.<Void>runTransaction(transaction -> {
+                    DocumentSnapshot snapshot = transaction.get(ticketRef);
+                    requireStatus(snapshot, TicketStatus.IN_REPAIR);
+
+                    if (!isAdmin) {
+                        String assignedUid = asString(snapshot.get(Ticket.FIELD_ASSIGNED_STAFF_UID));
+                        if (assignedUid != null && !assignedUid.trim().isEmpty() && !staffUid.equals(assignedUid)) {
+                            throw new TicketUpdateException("Only the assigned technician can complete this repair.");
+                        }
+                    }
+
+                    Map<String, Object> updates = statusChange(TicketStatus.PENDING_VERIFICATION, staffUid);
+                    updates.put(Ticket.FIELD_PROOF_PHOTO_URL, proofUrlOrDataUri);
+                    updates.put(Ticket.FIELD_COMPLETED_AT, FieldValue.serverTimestamp());
+                    if (contractorNote != null && !contractorNote.trim().isEmpty()) {
+                        updates.put(Ticket.FIELD_CONTRACTOR_NOTE, contractorNote.trim());
+                    }
+                    transaction.update(ticketRef, updates);
+                    return null;
+                })
+                .addOnSuccessListener(unused -> callback.onSuccess())
+                .addOnFailureListener(callback::onFailure);
+    }
+
+    @Override
+    public void releaseTicket(@NonNull String ticketId, @NonNull String staffUid, boolean isAdmin,
+                              @NonNull Callback callback) {
+        DocumentReference ticketRef = db.collection(Ticket.COLLECTION).document(ticketId);
+        db.<Void>runTransaction(transaction -> {
+                    DocumentSnapshot snapshot = transaction.get(ticketRef);
+                    requireStatus(snapshot, TicketStatus.DISPATCHED);
+
+                    if (!isAdmin) {
+                        String assignedUid = asString(snapshot.get(Ticket.FIELD_ASSIGNED_STAFF_UID));
+                        if (assignedUid != null && !assignedUid.trim().isEmpty() && !staffUid.equals(assignedUid)) {
+                            throw new TicketUpdateException("Only the assigned technician can release this ticket.");
+                        }
+                    }
+
+                    Map<String, Object> updates = statusChange(TicketStatus.REPORTED, staffUid);
+                    updates.put(Ticket.FIELD_ASSIGNED_STAFF_UID, null);
+                    updates.put(Ticket.FIELD_ASSIGNED_STAFF_NAME, null);
+                    updates.put(Ticket.FIELD_DISPATCHED_AT, null);
+                    transaction.update(ticketRef, updates);
+                    return null;
+                })
+                .addOnSuccessListener(unused -> callback.onSuccess())
+                .addOnFailureListener(callback::onFailure);
+    }
+
+    @Override
+    public void dismissInvalidTicket(@NonNull String ticketId, @NonNull String staffUid,
+                                     @NonNull String staffName, @NonNull String reason,
+                                     @NonNull Callback callback) {
+        DocumentReference ticketRef = db.collection(Ticket.COLLECTION).document(ticketId);
+        db.<Void>runTransaction(transaction -> {
+                    DocumentSnapshot snapshot = transaction.get(ticketRef);
+                    if (!snapshot.exists()) {
+                        throw new TicketUpdateException("This ticket no longer exists.");
+                    }
+                    TicketStatus current = TicketStatus.fromValue(asString(snapshot.get(Ticket.FIELD_STATUS)));
+                    if (current == TicketStatus.RESOLVED) {
+                        throw new TicketUpdateException("This ticket is already resolved.");
+                    }
+                    Map<String, Object> updates = statusChange(TicketStatus.RESOLVED, staffUid);
+                    updates.put(Ticket.FIELD_RESOLUTION_TYPE, Ticket.RESOLUTION_DISMISSED_INVALID);
+                    updates.put(Ticket.FIELD_CONTRACTOR_NOTE, reason != null ? reason.trim() : "");
+                    updates.put(Ticket.FIELD_RESOLVED_AT, FieldValue.serverTimestamp());
+                    updates.put(Ticket.FIELD_ASSIGNED_STAFF_UID, staffUid);
+                    updates.put(Ticket.FIELD_ASSIGNED_STAFF_NAME, staffName);
+                    transaction.update(ticketRef, updates);
+                    return null;
                 })
                 .addOnSuccessListener(unused -> callback.onSuccess())
                 .addOnFailureListener(callback::onFailure);
@@ -188,6 +294,7 @@ public class FirestoreTicketRepository implements TicketRepository {
     /** Reads a ticket defensively: teammates may store numbers as strings or vice versa. */
     static Ticket fromSnapshot(DocumentSnapshot doc) {
         int score = asInt(doc.get(Ticket.FIELD_SEVERITY_SCORE));
+        int reqConfirmations = asInt(doc.get(Ticket.FIELD_REQUIRED_CONFIRMATIONS));
         DocumentSnapshot.ServerTimestampBehavior estimate = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE;
         return new Ticket(doc.getId())
                 .setReporterUid(asString(doc.get(Ticket.FIELD_REPORTER_UID)))
@@ -198,6 +305,13 @@ public class FirestoreTicketRepository implements TicketRepository {
                 .setIssueType(asString(doc.get(Ticket.FIELD_ISSUE_TYPE)))
                 .setDescription(asString(doc.get(Ticket.FIELD_DESCRIPTION)))
                 .setPhotoUrl(asString(doc.get(Ticket.FIELD_PHOTO_URL)))
+                .setPhotoUrls(asStringList(doc.get(Ticket.FIELD_PHOTO_URLS)))
+                .setUpvoteCount(asInt(doc.get(Ticket.FIELD_UPVOTE_COUNT)))
+                .setUpvoterUids(asStringList(doc.get(Ticket.FIELD_UPVOTER_UIDS)))
+                .setVerifierUids(asStringList(doc.get(Ticket.FIELD_VERIFIER_UIDS)))
+                .setRequiredConfirmations(reqConfirmations > 0 ? reqConfirmations : 2)
+                .setContractorNote(asString(doc.get(Ticket.FIELD_CONTRACTOR_NOTE)))
+                .setResolutionType(asString(doc.get(Ticket.FIELD_RESOLUTION_TYPE)))
                 .setSeverity(Severity.resolve(asString(doc.get(Ticket.FIELD_SEVERITY)), score))
                 .setSeverityScore(score)
                 .setUrgentDispatch(Boolean.TRUE.equals(doc.get(Ticket.FIELD_URGENT_DISPATCH)))
@@ -223,6 +337,13 @@ public class FirestoreTicketRepository implements TicketRepository {
         map.put(Ticket.FIELD_ISSUE_TYPE, t.getIssueType());
         map.put(Ticket.FIELD_DESCRIPTION, t.getDescription());
         map.put(Ticket.FIELD_PHOTO_URL, t.getPhotoUrl());
+        map.put(Ticket.FIELD_PHOTO_URLS, t.getPhotoUrls());
+        map.put(Ticket.FIELD_UPVOTE_COUNT, t.getUpvoteCount());
+        map.put(Ticket.FIELD_UPVOTER_UIDS, t.getUpvoterUids());
+        map.put(Ticket.FIELD_VERIFIER_UIDS, t.getVerifierUids());
+        map.put(Ticket.FIELD_REQUIRED_CONFIRMATIONS, t.getRequiredConfirmations());
+        map.put(Ticket.FIELD_CONTRACTOR_NOTE, t.getContractorNote());
+        map.put(Ticket.FIELD_RESOLUTION_TYPE, t.getResolutionType());
         map.put(Ticket.FIELD_SEVERITY, t.getSeverity().name());
         map.put(Ticket.FIELD_SEVERITY_SCORE, t.getSeverityScore());
         map.put(Ticket.FIELD_URGENT_DISPATCH, t.isUrgentDispatch());
@@ -281,6 +402,19 @@ public class FirestoreTicketRepository implements TicketRepository {
 
     private static String asString(Object value) {
         return value == null ? null : value.toString();
+    }
+
+    private static List<String> asStringList(Object value) {
+        List<String> list = new ArrayList<>();
+        if (value instanceof List<?>) {
+            for (Object item : (List<?>) value) {
+                if (item != null) {
+                    String s = item.toString().trim();
+                    if (!s.isEmpty()) list.add(s);
+                }
+            }
+        }
+        return list;
     }
 
     private static int asInt(Object value) {

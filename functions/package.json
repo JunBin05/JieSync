@@ -1,6 +1,6 @@
 {
   "name": "jiesync-functions",
-  "description": "UM JieSync Cloud Functions: FR4.3 push notifications when a ticket status changes",
+  "description": "UM JieSync Cloud Functions: FR3 AI triage proxy, FR4.3 push notifications, FR5.1-5.2 TTL auto-resolve",
   "private": true,
   "main": "index.js",
   "engines": {

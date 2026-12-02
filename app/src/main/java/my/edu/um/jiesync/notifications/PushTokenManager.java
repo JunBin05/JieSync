@@ -1,8 +1,11 @@
 package my.edu.um.jiesync.notifications;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -12,6 +15,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Saves this device's FCM token so the Cloud Function knows where to send a reporter's
@@ -41,6 +45,44 @@ public final class PushTokenManager {
         FirebaseMessaging.getInstance().getToken()
                 .addOnSuccessListener(token -> saveToken(uid, token))
                 .addOnFailureListener(e -> Log.w(TAG, "Could not get FCM token", e));
+    }
+
+    /** Removes this user's FCM token from Firestore on logout (safe no-op if uid is null/empty). */
+    public static void clearTokenForUser(@Nullable String uid) {
+        if (uid == null || uid.trim().isEmpty()) {
+            return;
+        }
+        FirebaseFirestore.getInstance().collection(COLLECTION).document(uid)
+                .delete()
+                .addOnFailureListener(e -> Log.w(TAG, "Could not clear FCM token", e));
+    }
+
+    /**
+     * Deletes pushTokens/{uid} while request.auth is still authenticated (required by firestore.rules),
+     * then invokes FirebaseAuth.signOut() upon completion or after a 1-second offline safety timeout.
+     */
+    public static void clearTokenAndSignOut(@Nullable String uid) {
+        if (uid == null || uid.trim().isEmpty() || FirebaseAuth.getInstance().getCurrentUser() == null) {
+            FirebaseAuth.getInstance().signOut();
+            return;
+        }
+        AtomicBoolean signedOut = new AtomicBoolean(false);
+        Runnable finishSignOut = () -> {
+            if (signedOut.compareAndSet(false, true)) {
+                FirebaseAuth.getInstance().signOut();
+            }
+        };
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+        mainHandler.postDelayed(finishSignOut, 1000L);
+        FirebaseFirestore.getInstance().collection(COLLECTION).document(uid.trim())
+                .delete()
+                .addOnCompleteListener(task -> {
+                    mainHandler.removeCallbacks(finishSignOut);
+                    if (!task.isSuccessful() && task.getException() != null) {
+                        Log.w(TAG, "Could not clear FCM token before sign-out", task.getException());
+                    }
+                    finishSignOut.run();
+                });
     }
 
     /** Called by FCM when the token is created or rotated. */

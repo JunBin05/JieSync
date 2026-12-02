@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.text.format.DateUtils;
+import android.transition.TransitionManager;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -27,6 +28,7 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -53,6 +55,7 @@ import my.edu.um.jiesync.R;
 import my.edu.um.jiesync.data.DataManager;
 import my.edu.um.jiesync.data.Ticket;
 import my.edu.um.jiesync.data.TicketStatus;
+import my.edu.um.jiesync.model.CampusDirectory;
 import my.edu.um.jiesync.model.RestroomFacility;
 import my.edu.um.jiesync.model.WaterSavingsCalculator;
 
@@ -65,7 +68,15 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
     private EditText etSearch;
     private WebView webviewUmMap;
     private FrameLayout mapPinsOverlay;
+    private ViewGroup cardFacilitiesList;
     private LinearLayout llFacilitiesContainer;
+    private View dividerFacilitiesToggle;
+    private MaterialButton btnToggleFacilities;
+
+    private View cardMyReportsBanner;
+    private TextView tvMyReportsTitle;
+    private TextView tvMyReportsSub;
+    private ProgressBar progressMyReportStage;
 
     private View cardVerifyBanner;
     private TextView tvVerifyBannerTitle;
@@ -73,6 +84,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
     private String activeCategory = "ALL";
     private String searchQuery = "";
+    private boolean isFacilitiesExpanded = false;
+    private static final int DEFAULT_FACILITY_LIMIT = 5;
     private boolean previewMapReady = false;
     private boolean useVectorMapFallback = false;
 
@@ -130,17 +143,36 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         etSearch = view.findViewById(R.id.et_search_facilities);
         webviewUmMap = view.findViewById(R.id.webview_um_map);
         mapPinsOverlay = view.findViewById(R.id.map_pins_overlay);
+        cardFacilitiesList = view.findViewById(R.id.card_facilities_list);
         llFacilitiesContainer = view.findViewById(R.id.ll_facilities_container);
+        dividerFacilitiesToggle = view.findViewById(R.id.divider_facilities_toggle);
+        btnToggleFacilities = view.findViewById(R.id.btn_toggle_facilities);
+
+        cardMyReportsBanner = view.findViewById(R.id.card_my_reports_banner);
+        tvMyReportsTitle = view.findViewById(R.id.tv_my_reports_title);
+        tvMyReportsSub = view.findViewById(R.id.tv_my_reports_sub);
+        progressMyReportStage = view.findViewById(R.id.progress_my_report_stage);
 
         cardVerifyBanner = view.findViewById(R.id.card_verify_banner);
         tvVerifyBannerTitle = view.findViewById(R.id.tv_verify_banner_title);
         tvVerifyBannerSub = view.findViewById(R.id.tv_verify_banner_sub);
 
         MaterialButton chipAll = view.findViewById(R.id.chip_all);
+        MaterialButton chipIssues = view.findViewById(R.id.chip_issues);
         MaterialButton chipAcademic = view.findViewById(R.id.chip_academic);
         MaterialButton chipHostels = view.findViewById(R.id.chip_hostels);
         MaterialButton chipWater = view.findViewById(R.id.chip_water);
-        filterChips = new MaterialButton[]{chipAll, chipAcademic, chipHostels, chipWater};
+        filterChips = new MaterialButton[]{chipAll, chipIssues, chipAcademic, chipHostels, chipWater};
+
+        if (btnToggleFacilities != null) {
+            btnToggleFacilities.setOnClickListener(v -> {
+                isFacilitiesExpanded = !isFacilitiesExpanded;
+                if (cardFacilitiesList != null) {
+                    TransitionManager.beginDelayedTransition(cardFacilitiesList);
+                }
+                renderFacilitiesList();
+            });
+        }
 
         for (MaterialButton chip : filterChips) {
             if (chip != null) {
@@ -163,8 +195,12 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
         setupPreviewMapWebView();
 
-        UiMotion.attachSpringPress(cardVerifyBanner, ivNotifications, ivAvatar, btnExpandMap);
+        UiMotion.attachSpringPress(cardMyReportsBanner, cardVerifyBanner, ivNotifications, ivAvatar, btnExpandMap);
         UiMotion.playSubtleEntrance(view.findViewById(R.id.heatmap_content_root));
+
+        if (cardMyReportsBanner != null) {
+            cardMyReportsBanner.setOnClickListener(v -> ReportTrackerSheet.show(this, null));
+        }
 
         if (btnExpandMap != null) {
             btnExpandMap.setOnClickListener(v -> showFullScreenMap());
@@ -601,7 +637,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         crLp.topMargin = dp(10);
         chipRow.setLayoutParams(crLp);
 
-        String[][] scopes = {{"All", "ALL"}, {"Academic", "ACADEMIC"}, {"Hostels", "HOSTEL"}, {"Water", "WATER"}};
+        String[][] scopes = {{"All", "ALL"}, {"Issues", "ISSUES"}, {"Academic", "ACADEMIC"}, {"Hostels", "HOSTEL"}, {"Water", "WATER"}};
         MaterialButton[] mapFilterBtns = new MaterialButton[scopes.length];
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
         int glassFill = ContextCompat.getColor(requireContext(), R.color.glass_pill_fill);
@@ -737,10 +773,34 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
         if (tvMapStatusPill != null) {
             StringBuilder pill = new StringBuilder();
-            pill.append("● ").append(healthyZones).append(" Healthy");
-            if (activeZones > 0) pill.append("  •  ").append(activeZones).append(" Active");
-            if (urgentZones > 0) pill.append("  •  ").append(urgentZones).append(" Urgent");
+            pill.append("● ").append(healthyZones).append(" OK");
+            if (activeZones > 0) pill.append(" • ").append(activeZones).append(" Active");
+            if (urgentZones > 0) pill.append(" • ").append(urgentZones).append(" Urgent");
             tvMapStatusPill.setText(pill.toString());
+        }
+
+        // Prominent "My Active Reports" Live Progress Card (right on Home screen!)
+        List<Ticket> myActive = dm.getCurrentUserActiveTickets();
+        if (cardMyReportsBanner != null) {
+            if (myActive.isEmpty()) {
+                cardMyReportsBanner.setVisibility(View.GONE);
+            } else {
+                cardMyReportsBanner.setVisibility(View.VISIBLE);
+                Ticket latest = myActive.get(0);
+                if (tvMyReportsTitle != null) {
+                    tvMyReportsTitle.setText(myActive.size() == 1
+                            ? "My Active Report • " + latest.getStatus().getLabel()
+                            : "My Active Reports (" + myActive.size() + ") • " + latest.getStatus().getLabel());
+                }
+                if (tvMyReportsSub != null) {
+                    tvMyReportsSub.setText(latest.getFullLocation() + " — "
+                            + ReportTrackerSheet.buildLiveStatusSummary(latest));
+                }
+                if (progressMyReportStage != null) {
+                    progressMyReportStage.setMax(4);
+                    progressMyReportStage.setProgress(ReportTrackerSheet.stageIndex(latest.getStatus()));
+                }
+            }
         }
 
         // Dedicated "Pending Verification (+5 XP)" Banner
@@ -862,13 +922,24 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
         if (list.isEmpty()) {
             TextView empty = new TextView(requireContext());
-            empty.setText("No matching UM facilities found.");
+            empty.setText("ISSUES".equalsIgnoreCase(activeCategory)
+                    ? "All UM facilities are currently healthy — zero open issues!"
+                    : "No matching UM facilities found.");
             empty.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
             empty.setTextSize(13f);
             empty.setPadding(dp(18), dp(18), dp(18), dp(18));
             llFacilitiesContainer.addView(empty);
+            if (dividerFacilitiesToggle != null) dividerFacilitiesToggle.setVisibility(View.GONE);
+            if (btnToggleFacilities != null) btnToggleFacilities.setVisibility(View.GONE);
             return;
         }
+
+        boolean shouldCollapse = "ALL".equalsIgnoreCase(activeCategory)
+                && (searchQuery == null || searchQuery.trim().isEmpty())
+                && list.size() > DEFAULT_FACILITY_LIMIT;
+        int visibleCount = (shouldCollapse && !isFacilitiesExpanded)
+                ? DEFAULT_FACILITY_LIMIT
+                : list.size();
 
         int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
         int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
@@ -880,7 +951,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         int redText = ContextCompat.getColor(requireContext(), R.color.pill_red_text);
         int redBg = ContextCompat.getColor(requireContext(), R.color.pill_red_bg);
 
-        for (int i = 0; i < list.size(); i++) {
+        for (int i = 0; i < visibleCount; i++) {
             final RestroomFacility f = list.get(i);
 
             LinearLayout row = new LinearLayout(requireContext());
@@ -930,7 +1001,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             textCol.addView(tvName);
 
             TextView tvSub = new TextView(requireContext());
-            tvSub.setText(f.getLocationTag() + " • " + f.getOperationalRestrooms() + "/" + f.getTotalRestrooms() + " stalls ok");
+            String unitWord = "WATER".equalsIgnoreCase(f.getCategory()) ? " units ok" : " cubicles ok";
+            tvSub.setText(f.getLocationTag() + " • " + f.getOperationalRestrooms() + "/" + f.getTotalRestrooms() + unitWord);
             tvSub.setTextColor(textSecondary);
             tvSub.setTextSize(11.5f);
             LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -967,7 +1039,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             });
             llFacilitiesContainer.addView(row);
 
-            if (i < list.size() - 1) {
+            if (i < visibleCount - 1) {
                 View divider = new View(requireContext());
                 LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
@@ -975,6 +1047,16 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 divider.setBackgroundColor(outline);
                 llFacilitiesContainer.addView(divider, divLp);
             }
+        }
+
+        if (dividerFacilitiesToggle != null) {
+            dividerFacilitiesToggle.setVisibility(shouldCollapse ? View.VISIBLE : View.GONE);
+        }
+        if (btnToggleFacilities != null) {
+            btnToggleFacilities.setVisibility(shouldCollapse ? View.VISIBLE : View.GONE);
+            btnToggleFacilities.setText(isFacilitiesExpanded
+                    ? "Show Top " + DEFAULT_FACILITY_LIMIT + " Only ⌃"
+                    : "Show All " + list.size() + " Zones ⌄");
         }
     }
 
@@ -1046,9 +1128,10 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         sheet.addView(tvTitle);
 
         TextView tvMeta = new TextView(requireContext());
+        String unitWord = "WATER".equalsIgnoreCase(facility.getCategory()) ? " units operational (" : " cubicles operational (";
         tvMeta.setText(facility.getLocationTag() + " • "
                 + facility.getOperationalRestrooms() + "/" + facility.getTotalRestrooms()
-                + " stalls operational (" + facility.getHealthPercentage() + "%)");
+                + unitWord + facility.getHealthPercentage() + "%)");
         tvMeta.setTextColor(textSecondary);
         tvMeta.setTextSize(12.5f);
         tvMeta.setPadding(0, dp(3), 0, dp(14));
@@ -1069,7 +1152,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             okCard.setCardElevation(0f);
             okCard.setStrokeWidth(0);
             TextView tvOk = new TextView(requireContext());
-            tvOk.setText("All restrooms in " + facility.getLocationTag() + " are currently operational with no open tickets.");
+            String areaWord = "WATER".equalsIgnoreCase(facility.getCategory()) ? "water dispensers" : "restrooms";
+            tvOk.setText("All " + areaWord + " in " + facility.getLocationTag() + " are currently operational with no open tickets.");
             tvOk.setTextColor(emerald);
             tvOk.setTextSize(13f);
             tvOk.setTypeface(null, Typeface.BOLD);
@@ -1117,7 +1201,11 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 tInner.addView(tvLoc);
 
                 TextView tvStatus = new TextView(requireContext());
-                tvStatus.setText("Status: " + t.getStatus().getLabel() + " • Severity: " + t.getSeverity().getLabel());
+                String statusText = "Status: " + t.getStatus().getLabel() + " • Severity: " + t.getSeverity().getLabel();
+                if (t.getUpvoteCount() > 0) {
+                    statusText += " • +" + t.getUpvoteCount() + " reports";
+                }
+                tvStatus.setText(statusText);
                 tvStatus.setTextColor(textSecondary);
                 tvStatus.setTextSize(11.5f);
                 tvStatus.setPadding(0, dp(2), 0, 0);
@@ -1182,7 +1270,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             dismissOverlayIfPresent(contentRoot, "jiesync_fullscreen_map");
             if (getActivity() instanceof MainActivity) {
                 ((MainActivity) getActivity()).loadFragment(
-                        ReportIncidentScreen.newInstance(mapLocationTagToBuilding(facility.getLocationTag())));
+                        ReportIncidentScreen.newInstance(CampusDirectory.tagToBuildingName(facility.getLocationTag())));
             }
         });
         sheet.addView(btnReportHere);
@@ -1221,14 +1309,6 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         }
     }
 
-    private String mapLocationTagToBuilding(String tag) {
-        if ("ENG".equalsIgnoreCase(tag)) return "Faculty of Engineering";
-        if ("SCIENCE".equalsIgnoreCase(tag)) return "Faculty of Science";
-        if ("LIBRARY".equalsIgnoreCase(tag)) return "Main Library";
-        if ("WATER_KK10".equalsIgnoreCase(tag)) return "KK10";
-        return tag;
-    }
-
     private void selectFilterChip(MaterialButton activeChip) {
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
         int onPrimary = ContextCompat.getColor(requireContext(), R.color.pure_white);
@@ -1248,11 +1328,13 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
         if (activeChip != null) {
             int id = activeChip.getId();
-            if (id == R.id.chip_academic) activeCategory = "ACADEMIC";
+            if (id == R.id.chip_issues) activeCategory = "ISSUES";
+            else if (id == R.id.chip_academic) activeCategory = "ACADEMIC";
             else if (id == R.id.chip_hostels) activeCategory = "HOSTEL";
             else if (id == R.id.chip_water) activeCategory = "WATER";
             else activeCategory = "ALL";
         }
+        isFacilitiesExpanded = false;
         if (previewMapReady) {
             pushZonesToWebView(webviewUmMap, activeCategory, false);
         }

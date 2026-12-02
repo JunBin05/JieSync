@@ -1,42 +1,81 @@
 package my.edu.um.jiesync.ui;
 
+import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.AppBarLayout;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -46,30 +85,45 @@ import java.util.concurrent.Executors;
 
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
+import my.edu.um.jiesync.data.DataManager;
 import my.edu.um.jiesync.data.Severity;
 import my.edu.um.jiesync.data.Ticket;
 import my.edu.um.jiesync.data.TicketRepository;
 import my.edu.um.jiesync.data.TicketRepositoryProvider;
 import my.edu.um.jiesync.data.TicketSorter;
 import my.edu.um.jiesync.data.TicketStatus;
+import my.edu.um.jiesync.model.CampusDirectory;
+import my.edu.um.jiesync.model.RestroomFacility;
+import my.edu.um.jiesync.model.WaterSavingsCalculator;
+import my.edu.um.jiesync.util.DoorQrCodec;
 import my.edu.um.jiesync.util.ImageCompressor;
+import my.edu.um.jiesync.util.RemoteImageLoader;
 
 /**
- * Screen 05: Operations Dispatch queue (Module 4, Member 5).
+ * Screen 05: Production Operations Dispatch & Admin Dashboard (Module 4).
  *
- * FR4.1  Live list of open tickets, sortable by urgency (default), location or status.
- * FR4.2  Staff move a ticket Reported -> Dispatched -> In Repair -> Pending Verification.
- *        The last step needs a proof-of-repair photo, which is compressed and uploaded to
- *        Cloud Storage. Pending Verification -> Resolved happens on VerifyFixScreen (FR5.1).
- * FR4.3  Each status change reaches the original reporter as a push notification
- *        (functions/index.js + the notifications package); nothing extra is needed here.
+ * Self-contained 4-tab Operations Shell:
+ *   1. Queue    - Live Firestore ticket queue with status filter chips, KPI cards, sort & workflow actions
+ *   2. Map      - Embedded interactive UM Campus Dispatch Map (stays inside Operations shell, 1-tap dispatch)
+ *   3. Door QR  - Entrance-only Restroom Door QR Sticker Generator & PNG exporter
+ *   4. Shift    - Staff/Admin profile, live shift metrics & Sign Out
  */
-public class OperationsQueueScreen extends Fragment implements TicketAdapter.Listener {
+public class OperationsQueueScreen extends Fragment
+        implements TicketAdapter.Listener, DataManager.OnDataChangeListener {
 
     private static final String STATE_SORT_MODE = "ops_sort_mode";
+    private static final String STATE_STATUS_FILTER = "ops_status_filter";
+    private static final String STATE_ACTIVE_TAB = "ops_active_tab";
     private static final String STATE_PROOF_TICKET_ID = "ops_proof_ticket_id";
+    private static final String STATE_CONTRACTOR_NOTE = "ops_contractor_note";
     private static final String STATE_CAMERA_URI = "ops_camera_uri";
     private static final long TIME_REFRESH_INTERVAL_MS = 60_000L;
+
+    private static final String FILTER_ALL = "ALL";
+    private static final String FILTER_MINE = "MINE";
+    private static final String FILTER_REPORTED = "REPORTED";
+    private static final String FILTER_IN_PROGRESS = "IN_PROGRESS";
+    private static final String FILTER_PENDING_VERIFY = "PENDING_VERIFICATION";
 
     private TicketRepository repository;
     private TicketAdapter adapter;
@@ -77,14 +131,19 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     @Nullable private TicketRepository.Subscription resolvedSubscription;
     private List<Ticket> latestTickets = new ArrayList<>();
     private TicketSorter.SortMode sortMode = TicketSorter.SortMode.URGENCY;
+    private String statusFilter = FILTER_ALL;
+    private boolean showingMapTab = false;
+    private int resolvedTodayCount = 0;
 
-    // Who is doing the work (from Firebase Auth / users/{uid}); used for "assigned to".
+    // Staff / Admin identity
     private String staffUid = "";
     private String staffName = "Maintenance Staff";
+    private String staffEmail = "";
+    private String staffRole = LoginScreen.ROLE_STAFF;
 
-    // Proof-of-repair photo flow. Saved in onSaveInstanceState because Android may
-    // destroy this screen while the camera app is open.
+    // Proof-of-repair photo flow (saved across camera activity recreation)
     @Nullable private String proofTicketId;
+    @Nullable private String pendingContractorNote;
     @Nullable private Uri cameraPhotoUri;
     private ActivityResultLauncher<Uri> takePhotoLauncher;
     private ActivityResultLauncher<PickVisualMediaRequest> pickPhotoLauncher;
@@ -99,8 +158,11 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
         }
     };
 
+    // Views — Queue
+    private View opsContent;
     private AppBarLayout appBar;
     private RecyclerView rvTickets;
+    private TextView tvOpsRoleBadge;
     private TextView tvSortLabel;
     private TextView tvSectionTitle;
     private TextView tvActiveCount;
@@ -111,6 +173,40 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     private View progressLoading;
     private View layoutEmptyState;
     private Button btnAddSamples;
+    private MaterialButton[] statusFilterChips;
+
+    // Views — Embedded Operations Map
+    private View opsMapContainer;
+    private WebView webviewOpsMap;
+    private MaterialButton[] mapFilterChips;
+    private String opsMapCategory = "ALL";
+    private boolean opsMapInitialized = false;
+    private boolean opsMapReady = false;
+
+    // Views — Persistent 4-Tab Operations Dock
+    private MaterialCardView pillQueue, pillMap, pillQr, pillShift;
+    private ImageView ivQueue, ivMap, ivQr, ivShift;
+    private TextView tvQueue, tvMap, tvQr, tvShift;
+
+    private class OpsMapBridge {
+        @JavascriptInterface
+        public void onZoneClicked(String tag) {
+            mainHandler.post(() -> {
+                if (!isAdded()) return;
+                RestroomFacility target = findFacilityByTag(tag);
+                if (target != null) {
+                    showStaffZoneDispatchSheet(target);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void onMapError(String reason) {
+            mainHandler.post(() -> {
+                if (isAdded()) toast("Campus map unavailable offline");
+            });
+        }
+    }
 
     // ---- Lifecycle -------------------------------------------------------------------------
 
@@ -120,7 +216,10 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
         if (savedInstanceState != null) {
             sortMode = TicketSorter.SortMode.valueOf(
                     savedInstanceState.getString(STATE_SORT_MODE, TicketSorter.SortMode.URGENCY.name()));
+            statusFilter = savedInstanceState.getString(STATE_STATUS_FILTER, FILTER_ALL);
+            showingMapTab = savedInstanceState.getBoolean(STATE_ACTIVE_TAB, false);
             proofTicketId = savedInstanceState.getString(STATE_PROOF_TICKET_ID);
+            pendingContractorNote = savedInstanceState.getString(STATE_CONTRACTOR_NOTE);
             String savedUri = savedInstanceState.getString(STATE_CAMERA_URI);
             cameraPhotoUri = savedUri != null ? Uri.parse(savedUri) : null;
         }
@@ -141,8 +240,6 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
                 clearPendingProof();
             }
         });
-
-        loadStaffIdentity();
     }
 
     @Nullable
@@ -150,8 +247,12 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_operations_queue, container, false);
 
+        loadStaffIdentity();
+
+        opsContent = view.findViewById(R.id.ops_content);
         appBar = view.findViewById(R.id.ops_app_bar);
         rvTickets = view.findViewById(R.id.rv_tickets);
+        tvOpsRoleBadge = view.findViewById(R.id.tv_ops_role_badge);
         tvSortLabel = view.findViewById(R.id.tv_sort_label);
         tvSectionTitle = view.findViewById(R.id.tv_section_title);
         tvActiveCount = view.findViewById(R.id.tv_active_count);
@@ -163,25 +264,150 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
         layoutEmptyState = view.findViewById(R.id.layout_empty_state);
         btnAddSamples = view.findViewById(R.id.btn_add_sample_tickets);
 
+        opsMapContainer = view.findViewById(R.id.ops_map_container);
+        webviewOpsMap = view.findViewById(R.id.webview_ops_map);
+
+        pillQueue = view.findViewById(R.id.pill_ops_queue);
+        pillMap = view.findViewById(R.id.pill_ops_map);
+        pillQr = view.findViewById(R.id.pill_ops_qr);
+        pillShift = view.findViewById(R.id.pill_ops_shift);
+        ivQueue = view.findViewById(R.id.iv_ops_queue);
+        ivMap = view.findViewById(R.id.iv_ops_map);
+        ivQr = view.findViewById(R.id.iv_ops_qr);
+        ivShift = view.findViewById(R.id.iv_ops_shift);
+        tvQueue = view.findViewById(R.id.tv_ops_queue);
+        tvMap = view.findViewById(R.id.tv_ops_map);
+        tvQr = view.findViewById(R.id.tv_ops_qr);
+        tvShift = view.findViewById(R.id.tv_ops_shift);
+
+        updateRoleHeader();
+
         adapter = new TicketAdapter(this);
-        adapter.setCurrentStaffUid(staffUid);
+        adapter.setCurrentStaff(staffUid, isAdmin());
         rvTickets.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvTickets.setAdapter(adapter);
 
-        // Sort pill -> urgency / location / status (FR4.1)
-        view.findViewById(R.id.btn_sort_urgent).setOnClickListener(v -> showSortDialog());
+        // Sort Pill
+        View btnSort = view.findViewById(R.id.btn_sort_urgent);
+        UiMotion.attachSpringPress(btnSort);
+        btnSort.setOnClickListener(v -> showSortSheet());
         updateSortLabels();
 
-        // Queue tab -> back to the top of the list
-        view.findViewById(R.id.tab_ops_queue).setOnClickListener(v -> {
-            appBar.setExpanded(true);
-            rvTickets.smoothScrollToPosition(0);
+        // Tappable KPI cards for quick filtering & Resolved Today sheet
+        View cardKpiCritical = view.findViewById(R.id.card_kpi_critical);
+        View cardKpiProgress = view.findViewById(R.id.card_kpi_in_progress);
+        View cardKpiResolved = view.findViewById(R.id.card_kpi_resolved);
+        if (cardKpiCritical != null) {
+            UiMotion.attachSpringPress(cardKpiCritical);
+            cardKpiCritical.setOnClickListener(v -> {
+                sortMode = TicketSorter.SortMode.URGENCY;
+                updateSortLabels();
+                selectStatusFilter(FILTER_ALL);
+                toast("Sorted by Critical SLA urgency");
+            });
+        }
+        if (cardKpiProgress != null) {
+            UiMotion.attachSpringPress(cardKpiProgress);
+            cardKpiProgress.setOnClickListener(v -> selectStatusFilter(FILTER_IN_PROGRESS));
+        }
+        if (cardKpiResolved != null) {
+            UiMotion.attachSpringPress(cardKpiResolved);
+            cardKpiResolved.setOnClickListener(v -> showResolvedTodaySheet());
+        }
+
+        // Queue Status Filter Chips
+        MaterialButton chipAll = view.findViewById(R.id.chip_ops_all);
+        MaterialButton chipMine = view.findViewById(R.id.chip_ops_mine);
+        MaterialButton chipReported = view.findViewById(R.id.chip_ops_reported);
+        MaterialButton chipInProgress = view.findViewById(R.id.chip_ops_in_progress);
+        MaterialButton chipPending = view.findViewById(R.id.chip_ops_pending_verify);
+        statusFilterChips = new MaterialButton[]{chipAll, chipMine, chipReported, chipInProgress, chipPending};
+        String[] filterKeys = {FILTER_ALL, FILTER_MINE, FILTER_REPORTED, FILTER_IN_PROGRESS, FILTER_PENDING_VERIFY};
+        for (int i = 0; i < statusFilterChips.length; i++) {
+            final String key = filterKeys[i];
+            MaterialButton b = statusFilterChips[i];
+            if (b != null) {
+                UiMotion.attachSpringPress(b);
+                b.setOnClickListener(v -> selectStatusFilter(key));
+            }
+        }
+        styleStatusFilterChips();
+
+        // Embedded Operations Map Controls
+        View btnRecenter = view.findViewById(R.id.btn_ops_map_recenter);
+        if (btnRecenter != null) {
+            UiMotion.attachSpringPress(btnRecenter);
+            btnRecenter.setOnClickListener(v -> {
+                if (webviewOpsMap != null && opsMapReady) {
+                    webviewOpsMap.evaluateJavascript("if (window.recenterUm) window.recenterUm();", null);
+                }
+            });
+        }
+        MaterialButton mapAll = view.findViewById(R.id.chip_map_all);
+        MaterialButton mapIssues = view.findViewById(R.id.chip_map_issues);
+        MaterialButton mapHostels = view.findViewById(R.id.chip_map_hostels);
+        MaterialButton mapAcademic = view.findViewById(R.id.chip_map_academic);
+        mapFilterChips = new MaterialButton[]{mapAll, mapIssues, mapHostels, mapAcademic};
+        String[] mapCats = {"ALL", "ISSUES", "HOSTEL", "ACADEMIC"};
+        for (int i = 0; i < mapFilterChips.length; i++) {
+            final String cat = mapCats[i];
+            MaterialButton b = mapFilterChips[i];
+            if (b != null) {
+                UiMotion.attachSpringPress(b);
+                b.setOnClickListener(v -> {
+                    opsMapCategory = cat;
+                    styleMapFilterChips();
+                    pushZonesToOpsMap();
+                });
+            }
+        }
+        styleMapFilterChips();
+
+        // Persistent 4-Tab Operations Dock
+        View tabQueue = view.findViewById(R.id.tab_ops_queue);
+        View tabMap = view.findViewById(R.id.tab_ops_map);
+        View tabQr = view.findViewById(R.id.tab_ops_qr);
+        View tabShift = view.findViewById(R.id.tab_ops_shift);
+        UiMotion.attachSpringPress(tabQueue, tabMap, tabQr, tabShift);
+
+        tabQueue.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            if (showingMapTab) {
+                switchMainView(false);
+            } else {
+                appBar.setExpanded(true);
+                rvTickets.smoothScrollToPosition(0);
+            }
+        });
+        tabMap.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            switchMainView(true);
+        });
+        tabQr.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            showDoorQrGeneratorSheet();
+        });
+        tabShift.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            showShiftProfileSheet();
         });
 
-        // Staff Shift tab -> end shift and sign out
-        view.findViewById(R.id.tab_ops_shift).setOnClickListener(v -> confirmEndShift());
+        // Respect bottom system navigation bar inset cleanly without squashing tab icons
+        View opsBottomBar = view.findViewById(R.id.ops_bottom_bar);
+        if (opsBottomBar != null) {
+            final int baseBottomPad = dp(8);
+            ViewCompat.setOnApplyWindowInsetsListener(opsBottomBar, (v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+                v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), baseBottomPad + bars.bottom);
+                return insets;
+            });
+            ViewCompat.requestApplyInsets(opsBottomBar);
+        }
 
         btnAddSamples.setOnClickListener(v -> addSampleTickets());
+
+        switchMainView(showingMapTab);
+        DataManager.getInstance().ensureListening(requireContext());
 
         return view;
     }
@@ -189,7 +415,9 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     @Override
     public void onStart() {
         super.onStart();
-        // Live updates only while the screen is visible (saves battery and Firestore reads).
+        DataManager.getInstance().addListener(this);
+        DataManager.getInstance().ensureListening(requireContext());
+
         queueSubscription = repository.listenToActiveTickets(new TicketRepository.QueueListener() {
             @Override
             public void onTicketsChanged(@NonNull List<Ticket> activeTickets) {
@@ -203,6 +431,7 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
             }
         });
         resolvedSubscription = repository.listenToResolvedTodayCount(count -> {
+            resolvedTodayCount = count;
             if (tvCountResolved != null) tvCountResolved.setText(String.valueOf(count));
         });
         mainHandler.postDelayed(timeRefresher, TIME_REFRESH_INTERVAL_MS);
@@ -211,6 +440,7 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     @Override
     public void onStop() {
         super.onStop();
+        DataManager.getInstance().removeListener(this);
         if (queueSubscription != null) queueSubscription.cancel();
         if (resolvedSubscription != null) resolvedSubscription.cancel();
         queueSubscription = null;
@@ -222,7 +452,10 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_SORT_MODE, sortMode.name());
+        outState.putString(STATE_STATUS_FILTER, statusFilter);
+        outState.putBoolean(STATE_ACTIVE_TAB, showingMapTab);
         outState.putString(STATE_PROOF_TICKET_ID, proofTicketId);
+        outState.putString(STATE_CONTRACTOR_NOTE, pendingContractorNote);
         outState.putString(STATE_CAMERA_URI, cameraPhotoUri != null ? cameraPhotoUri.toString() : null);
     }
 
@@ -230,6 +463,12 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     public void onDestroyView() {
         super.onDestroyView();
         if (rvTickets != null) rvTickets.setAdapter(null);
+        if (webviewOpsMap != null) {
+            webviewOpsMap.destroy();
+            webviewOpsMap = null;
+        }
+        opsMapInitialized = false;
+        opsMapReady = false;
     }
 
     @Override
@@ -238,81 +477,456 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
         imageExecutor.shutdown();
     }
 
-    // ---- FR4.1: show and sort the queue ------------------------------------------------------
+    @Override
+    public void onDataChanged() {
+        if (!isAdded()) return;
+        mainHandler.post(() -> {
+            if (!isAdded()) return;
+            if (showingMapTab && opsMapReady) {
+                pushZonesToOpsMap();
+            }
+        });
+    }
+
+    // ---- Tab Switching (Queue <-> Embedded UM Operations Map) --------------------------------
+
+    private void switchMainView(boolean showMap) {
+        showingMapTab = showMap;
+        if (opsContent != null) opsContent.setVisibility(showMap ? View.GONE : View.VISIBLE);
+        if (opsMapContainer != null) opsMapContainer.setVisibility(showMap ? View.VISIBLE : View.GONE);
+
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int secondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int activePillBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+
+        styleDockTab(pillQueue, ivQueue, tvQueue, !showMap, activePillBg, primary, secondary);
+        styleDockTab(pillMap, ivMap, tvMap, showMap, activePillBg, primary, secondary);
+        styleDockTab(pillQr, ivQr, tvQr, false, activePillBg, primary, secondary);
+        styleDockTab(pillShift, ivShift, tvShift, false, activePillBg, primary, secondary);
+
+        if (showMap) {
+            if (!opsMapInitialized) {
+                initOpsMapWebView();
+            } else if (opsMapReady) {
+                pushZonesToOpsMap();
+            }
+        }
+    }
+
+    private void styleDockTab(MaterialCardView pill, ImageView icon, TextView label,
+                              boolean active, int activeBg, int primary, int secondary) {
+        if (pill != null) pill.setCardBackgroundColor(active ? activeBg : Color.TRANSPARENT);
+        if (icon != null) icon.setImageTintList(ColorStateList.valueOf(active ? primary : secondary));
+        if (label != null) {
+            label.setTextColor(active ? primary : secondary);
+            label.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void initOpsMapWebView() {
+        if (webviewOpsMap == null || !isAdded()) return;
+        opsMapInitialized = true;
+        opsMapReady = false;
+        WebSettings settings = webviewOpsMap.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setUserAgentString(settings.getUserAgentString() + " UM-JieSync/1.0");
+        webviewOpsMap.setBackgroundColor(Color.TRANSPARENT);
+        webviewOpsMap.addJavascriptInterface(new OpsMapBridge(), "JieSyncMap");
+        webviewOpsMap.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!isAdded()) return;
+                opsMapReady = true;
+                pushZonesToOpsMap();
+            }
+        });
+        String html = readMapAssetHtml();
+        if (html != null) {
+            webviewOpsMap.loadDataWithBaseURL("https://um-jiesync.web.app/", html, "text/html", "UTF-8", null);
+        } else {
+            webviewOpsMap.loadUrl("file:///android_asset/um_map.html");
+        }
+    }
+
+    @Nullable
+    private String readMapAssetHtml() {
+        try (InputStream is = requireContext().getAssets().open("um_map.html");
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void pushZonesToOpsMap() {
+        if (webviewOpsMap == null || !opsMapReady || !isAdded()) return;
+        List<RestroomFacility> list = DataManager.getInstance().getFacilities(opsMapCategory, "");
+        JSONArray arr = new JSONArray();
+        for (RestroomFacility f : list) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("tag", f.getLocationTag());
+                obj.put("lat", f.getLatitude());
+                obj.put("lng", f.getLongitude());
+                obj.put("status", f.getStatus());
+                obj.put("activeCount", f.getReportCount());
+                arr.put(obj);
+            } catch (Exception ignored) {
+            }
+        }
+        String jsonLiteral = JSONObject.quote(arr.toString());
+        boolean isDark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        String js = "if (window.updateZones) window.updateZones(" + jsonLiteral + ", true, " + isDark + ");";
+        webviewOpsMap.evaluateJavascript(js, null);
+    }
+
+    @Nullable
+    private RestroomFacility findFacilityByTag(String tag) {
+        if (tag == null) return null;
+        for (RestroomFacility f : DataManager.getInstance().getFacilities("ALL", "")) {
+            if (tag.equalsIgnoreCase(f.getLocationTag())) return f;
+        }
+        return null;
+    }
+
+    // ---- Staff-Specific Zone Dispatch Sheet (Opens When Tapping a Pin on Operations Map) ------
+
+    private void showStaffZoneDispatchSheet(@NonNull RestroomFacility facility) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_ops_zone_sheet";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 26);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(facility.getName());
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(18.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvMeta = new TextView(requireContext());
+        tvMeta.setText(facility.getLocationTag() + " • "
+                + facility.getOperationalRestrooms() + "/" + facility.getTotalRestrooms()
+                + " operational (" + facility.getHealthPercentage() + "%)");
+        tvMeta.setTextColor(textSecondary);
+        tvMeta.setTextSize(12.5f);
+        tvMeta.setPadding(0, dp(3), 0, dp(14));
+        sheet.addView(tvMeta);
+
+        List<Ticket> zoneTickets = findLiveTicketsForZone(facility.getLocationTag());
+
+        if (zoneTickets.isEmpty()) {
+            MaterialCardView okCard = new MaterialCardView(requireContext());
+            okCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.pill_emerald_bg));
+            okCard.setRadius(dp(16));
+            okCard.setCardElevation(0f);
+            okCard.setStrokeWidth(0);
+            TextView tvOk = new TextView(requireContext());
+            tvOk.setText("No open tickets in " + facility.getLocationTag() + ". All fixtures operational.");
+            tvOk.setTextColor(emerald);
+            tvOk.setTextSize(13f);
+            tvOk.setTypeface(null, Typeface.BOLD);
+            tvOk.setPadding(dp(14), dp(14), dp(14), dp(14));
+            okCard.addView(tvOk);
+            sheet.addView(okCard);
+        } else {
+            ScrollView scroll = new ScrollView(requireContext());
+            LinearLayout box = new LinearLayout(requireContext());
+            box.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(box);
+
+            for (Ticket t : zoneTickets) {
+                MaterialCardView card = new MaterialCardView(requireContext());
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cLp.bottomMargin = dp(10);
+                card.setLayoutParams(cLp);
+                card.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+                card.setRadius(dp(16));
+                card.setCardElevation(0f);
+                card.setStrokeWidth(0);
+
+                LinearLayout inner = new LinearLayout(requireContext());
+                inner.setOrientation(LinearLayout.VERTICAL);
+                inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+                TextView tvCode = new TextView(requireContext());
+                tvCode.setText("Ticket #" + t.getDisplayCode() + " • " + t.getStatus().getLabel());
+                tvCode.setTextColor(primary);
+                tvCode.setTextSize(11.5f);
+                tvCode.setTypeface(null, Typeface.BOLD);
+                inner.addView(tvCode);
+
+                TextView tvLoc = new TextView(requireContext());
+                tvLoc.setText(t.getFullLocation());
+                tvLoc.setTextColor(textPrimary);
+                tvLoc.setTextSize(14f);
+                tvLoc.setTypeface(null, Typeface.BOLD);
+                tvLoc.setPadding(0, dp(3), 0, 0);
+                inner.addView(tvLoc);
+
+                TextView tvIssue = new TextView(requireContext());
+                tvIssue.setText(t.getIssueLabel() + " • " + t.getSeverity().getLabel());
+                tvIssue.setTextColor(textSecondary);
+                tvIssue.setTextSize(12f);
+                tvIssue.setPadding(0, dp(2), 0, dp(10));
+                inner.addView(tvIssue);
+
+                LinearLayout actions = new LinearLayout(requireContext());
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+
+                if (t.getStatus().canStaffAdvance()) {
+                    MaterialButton btnAct = new MaterialButton(requireContext());
+                    LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(0, dp(40), 1.3f);
+                    aLp.setMarginEnd(dp(6));
+                    btnAct.setLayoutParams(aLp);
+                    btnAct.setText(primaryLabelForStatus(t.getStatus()));
+                    btnAct.setAllCaps(false);
+                    btnAct.setTextColor(Color.WHITE);
+                    btnAct.setTextSize(12f);
+                    btnAct.setTypeface(null, Typeface.BOLD);
+                    btnAct.setInsetTop(0);
+                    btnAct.setInsetBottom(0);
+                    btnAct.setCornerRadius(dp(12));
+                    btnAct.setBackgroundTintList(ColorStateList.valueOf(
+                            t.getStatus() == TicketStatus.DISPATCHED ? primary : emerald));
+                    btnAct.setOnClickListener(v -> {
+                        dismiss.run();
+                        onPrimaryAction(t);
+                    });
+                    actions.addView(btnAct);
+                }
+
+                MaterialButton btnDet = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+                btnDet.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 0.8f));
+                btnDet.setText("Details");
+                btnDet.setAllCaps(false);
+                btnDet.setTextColor(textPrimary);
+                btnDet.setTextSize(12f);
+                btnDet.setTypeface(null, Typeface.BOLD);
+                btnDet.setInsetTop(0);
+                btnDet.setInsetBottom(0);
+                btnDet.setCornerRadius(dp(12));
+                btnDet.setBackgroundTintList(ColorStateList.valueOf(
+                        resolveThemeColor(com.google.android.material.R.attr.colorSurface)));
+                btnDet.setOnClickListener(v -> {
+                    dismiss.run();
+                    onViewDetails(t);
+                });
+                actions.addView(btnDet);
+
+                inner.addView(actions);
+                card.addView(inner);
+                box.addView(card);
+            }
+
+            int maxH = Math.min(dp(300), (int) (getResources().getDisplayMetrics().heightPixels * 0.44f));
+            sheet.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, zoneTickets.size() > 2 ? maxH : ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        sheet.addView(createCloseSheetButton("Close", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    private List<Ticket> findLiveTicketsForZone(String zoneTag) {
+        List<Ticket> matches = new ArrayList<>();
+        String target = zoneTag.toUpperCase(Locale.ROOT);
+        for (Ticket t : latestTickets) {
+            String z = t.getZone() != null ? t.getZone().toUpperCase(Locale.ROOT) : "";
+            if ("WATER_KK10".equals(target)) {
+                if (z.contains("WATER") && z.contains("KK10")) matches.add(t);
+            } else if (z.contains(target) && !(z.contains("WATER") && "KK10".equals(target))) {
+                matches.add(t);
+            }
+        }
+        return matches;
+    }
+
+    // ---- FR4.1: Queue Rendering, Filtering & Sorting -----------------------------------------
+
+    private void selectStatusFilter(String filter) {
+        statusFilter = filter;
+        styleStatusFilterChips();
+        renderQueue(true);
+    }
+
+    private void styleStatusFilterChips() {
+        if (statusFilterChips == null || !isAdded()) return;
+        String[] keys = {FILTER_ALL, FILTER_MINE, FILTER_REPORTED, FILTER_IN_PROGRESS, FILTER_PENDING_VERIFY};
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int onPrimary = ContextCompat.getColor(requireContext(), R.color.pure_white);
+        int glassFill = ContextCompat.getColor(requireContext(), R.color.glass_card_fill);
+        int glassStroke = ContextCompat.getColor(requireContext(), R.color.glass_card_stroke);
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+
+        for (int i = 0; i < statusFilterChips.length; i++) {
+            MaterialButton b = statusFilterChips[i];
+            if (b == null) continue;
+            boolean sel = keys[i].equals(statusFilter);
+            b.setBackgroundTintList(ColorStateList.valueOf(sel ? primary : glassFill));
+            b.setTextColor(sel ? onPrimary : textPrimary);
+            b.setStrokeColor(ColorStateList.valueOf(sel ? primary : glassStroke));
+            b.setStrokeWidth(sel ? 0 : 2);
+            b.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private void styleMapFilterChips() {
+        if (mapFilterChips == null || !isAdded()) return;
+        String[] cats = {"ALL", "ISSUES", "HOSTEL", "ACADEMIC"};
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int glassFill = ContextCompat.getColor(requireContext(), R.color.glass_pill_fill);
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+
+        for (int i = 0; i < mapFilterChips.length; i++) {
+            MaterialButton b = mapFilterChips[i];
+            if (b == null) continue;
+            boolean sel = cats[i].equals(opsMapCategory);
+            b.setBackgroundTintList(ColorStateList.valueOf(sel ? primary : glassFill));
+            b.setTextColor(sel ? Color.WHITE : textPrimary);
+            b.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
 
     private void renderQueue(boolean scrollToTop) {
-        if (getView() == null) {
-            return;
-        }
-        List<Ticket> sorted = new ArrayList<>(latestTickets);
-        Collections.sort(sorted, TicketSorter.comparator(sortMode));
-        adapter.submitList(sorted, scrollToTop ? () -> rvTickets.scrollToPosition(0) : null);
+        if (getView() == null) return;
 
+        List<Ticket> filtered = new ArrayList<>();
         int critical = 0;
         int inProgress = 0;
+
         for (Ticket t : latestTickets) {
             if (t.getSeverity() == Severity.CRITICAL && t.getStatus().canStaffAdvance()) critical++;
             if (t.getStatus() == TicketStatus.DISPATCHED || t.getStatus() == TicketStatus.IN_REPAIR) inProgress++;
+
+            boolean matches;
+            if (FILTER_MINE.equals(statusFilter)) {
+                matches = !TextUtils.isEmpty(staffUid) && staffUid.equals(t.getAssignedStaffUid());
+            } else if (FILTER_REPORTED.equals(statusFilter)) {
+                matches = t.getStatus() == TicketStatus.REPORTED;
+            } else if (FILTER_IN_PROGRESS.equals(statusFilter)) {
+                matches = t.getStatus() == TicketStatus.DISPATCHED || t.getStatus() == TicketStatus.IN_REPAIR;
+            } else if (FILTER_PENDING_VERIFY.equals(statusFilter)) {
+                matches = t.getStatus() == TicketStatus.PENDING_VERIFICATION;
+            } else {
+                matches = true;
+            }
+            if (matches) filtered.add(t);
         }
+
+        Collections.sort(filtered, TicketSorter.comparator(sortMode));
+        adapter.submitList(filtered, scrollToTop ? () -> rvTickets.scrollToPosition(0) : null);
+
         tvCountCritical.setText(String.valueOf(critical));
         tvCountInProgress.setText(String.valueOf(inProgress));
-        tvActiveCount.setText(latestTickets.size() == 1 ? "1 active ticket" : latestTickets.size() + " active tickets");
+        tvActiveCount.setText(filtered.size() == 1 ? "1 ticket" : filtered.size() + " tickets");
 
         progressLoading.setVisibility(View.GONE);
-        boolean empty = sorted.isEmpty();
+        boolean empty = filtered.isEmpty();
         layoutEmptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (empty) {
-            tvEmptyMessage.setText("No open tickets right now.\nNew reports will appear here automatically.");
-            btnAddSamples.setVisibility(isDebugBuild() ? View.VISIBLE : View.GONE);
+            if (FILTER_ALL.equals(statusFilter)) {
+                tvEmptyMessage.setText("No open tickets right now.\nNew resident reports will appear here live.");
+            } else if (FILTER_MINE.equals(statusFilter)) {
+                tvEmptyMessage.setText("No tickets currently assigned to you.");
+            } else {
+                tvEmptyMessage.setText("No tickets in this status filter right now.");
+            }
+            btnAddSamples.setVisibility(FILTER_ALL.equals(statusFilter) && isDebugBuild() ? View.VISIBLE : View.GONE);
+        }
+
+        if (showingMapTab && opsMapReady) {
+            pushZonesToOpsMap();
         }
     }
 
     private void showLoadError(@NonNull Exception error) {
-        if (getView() == null) {
-            return;
-        }
+        if (getView() == null) return;
         progressLoading.setVisibility(View.GONE);
         String reason = error instanceof FirebaseFirestoreException
                 && ((FirebaseFirestoreException) error).getCode() == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                ? "Permission denied. Sign in with a maintenance staff account and check the Firestore security rules."
+                ? "Permission denied. Sign in with a maintenance staff account."
                 : messageOf(error);
         if (latestTickets.isEmpty()) {
             layoutEmptyState.setVisibility(View.VISIBLE);
             btnAddSamples.setVisibility(View.GONE);
             tvEmptyMessage.setText("Couldn't load tickets.\n" + reason);
         } else {
-            toast("Live updates stopped: " + reason);
+            toast("Live updates paused: " + reason);
         }
     }
 
-    private void showSortDialog() {
+    private void showSortSheet() {
         TicketSorter.SortMode[] modes = TicketSorter.SortMode.values();
         String[] labels = new String[modes.length];
-        for (int i = 0; i < modes.length; i++) {
-            labels[i] = modes[i].getDescription();
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Sort tickets by")
-                .setSingleChoiceItems(labels, sortMode.ordinal(), (dialog, which) -> {
-                    sortMode = modes[which];
+        for (int i = 0; i < modes.length; i++) labels[i] = modes[i].getDescription();
+
+        showLiquidPickerSheet("Sort Operations Queue", labels, sortMode.getDescription(), "jiesync_ops_sort", chosen -> {
+            for (int i = 0; i < modes.length; i++) {
+                if (labels[i].equals(chosen)) {
+                    sortMode = modes[i];
                     updateSortLabels();
                     renderQueue(true);
-                    dialog.dismiss();
-                })
-                .show();
+                    break;
+                }
+            }
+        });
     }
 
     private void updateSortLabels() {
-        tvSortLabel.setText("≡  Sort: " + sortMode.getPillLabel());
-        tvSectionTitle.setText(sortMode.getSectionTitle());
+        if (tvSortLabel != null) tvSortLabel.setText("≡  Sort: " + sortMode.getPillLabel());
+        if (tvSectionTitle != null) tvSectionTitle.setText(sortMode.getSectionTitle());
     }
 
-    // ---- FR4.2: status updates -----------------------------------------------------------------
+    // ---- FR4.2: Status Updates & Proof Upload ------------------------------------------------
+
+    private String primaryLabelForStatus(TicketStatus status) {
+        switch (status) {
+            case REPORTED: return "Accept & Dispatch";
+            case DISPATCHED: return "Start Repair";
+            case IN_REPAIR:
+            default: return "Upload Proof & Complete";
+        }
+    }
 
     @Override
     public void onPrimaryAction(@NonNull Ticket ticket) {
         TicketStatus current = ticket.getStatus();
-        if (!current.canStaffAdvance()) {
+        if (!current.canStaffAdvance()) return;
+        String assignedUid = ticket.getAssignedStaffUid();
+        if ((current == TicketStatus.DISPATCHED || current == TicketStatus.IN_REPAIR)
+                && !TextUtils.isEmpty(assignedUid)
+                && !assignedUid.equals(staffUid)
+                && !isAdmin()) {
+            toast("Ticket #" + ticket.getDisplayCode() + " is assigned to "
+                    + (!TextUtils.isEmpty(ticket.getAssignedStaffName()) ? ticket.getAssignedStaffName() : "another technician"));
             return;
         }
         if (current.requiresProofPhoto()) {
@@ -320,25 +934,27 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
             return;
         }
         TicketStatus next = current.next();
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(next == TicketStatus.DISPATCHED ? "Accept & dispatch?" : "Start repair?")
-                .setMessage("Ticket #" + ticket.getDisplayCode() + " at " + ticket.getLocationTitle()
+        showConfirmActionSheet(
+                next == TicketStatus.DISPATCHED ? "Accept & Dispatch Ticket?" : "Start On-Site Repair?",
+                "Ticket #" + ticket.getDisplayCode() + " at " + ticket.getFullLocation()
                         + " will move from " + current.getLabel() + " to " + next.getLabel()
-                        + ". The student who reported it will be notified.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton(next == TicketStatus.DISPATCHED ? "Accept" : "Start",
-                        (dialog, which) -> advanceStatus(ticket, current, next))
-                .show();
+                        + ". The reporting resident will be notified immediately.",
+                next == TicketStatus.DISPATCHED ? "Accept & Dispatch" : "Start Repair",
+                next == TicketStatus.DISPATCHED
+                        ? ContextCompat.getColor(requireContext(), R.color.emerald_green)
+                        : resolveThemeColor(androidx.appcompat.R.attr.colorPrimary),
+                () -> advanceStatus(ticket, current, next)
+        );
     }
 
     private void advanceStatus(Ticket ticket, TicketStatus current, TicketStatus next) {
         String ticketId = ticket.getId();
         adapter.setBusy(ticketId, true);
-        repository.advanceStatus(ticketId, current, staffUid, staffName, new TicketRepository.Callback() {
+        repository.advanceStatus(ticketId, current, staffUid, staffName, isAdmin(), new TicketRepository.Callback() {
             @Override
             public void onSuccess() {
                 adapter.setBusy(ticketId, false);
-                toast("Ticket #" + ticket.getDisplayCode() + " is now " + next.getLabel() + ".");
+                toast("Ticket #" + ticket.getDisplayCode() + " → " + next.getLabel());
             }
 
             @Override
@@ -350,20 +966,100 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
     }
 
     private void chooseProofPhotoSource(Ticket ticket) {
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Upload proof of repair")
-                .setItems(new String[]{"Take photo", "Choose from gallery"}, (dialog, which) -> {
-                    proofTicketId = ticket.getId();
-                    if (which == 0) {
-                        launchCamera(ticket.getId());
-                    } else {
-                        pickPhotoLauncher.launch(new PickVisualMediaRequest.Builder()
-                                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                                .build());
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_ops_proof";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 30);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("Upload Proof of Repair");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(18.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText("Ticket #" + ticket.getDisplayCode() + " • " + ticket.getFullLocation());
+        tvSub.setTextColor(textSecondary);
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, dp(3), 0, dp(12));
+        sheet.addView(tvSub);
+
+        TextInputLayout tilNote = new TextInputLayout(requireContext(), null,
+                com.google.android.material.R.style.Widget_Material3_TextInputLayout_OutlinedBox);
+        tilNote.setHint("What did you fix? e.g. Replaced flush valve & tested flow");
+        LinearLayout.LayoutParams tilLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tilLp.bottomMargin = dp(12);
+        tilNote.setLayoutParams(tilLp);
+        TextInputEditText etNote = new TextInputEditText(tilNote.getContext());
+        etNote.setTextColor(textPrimary);
+        etNote.setTextSize(13.5f);
+        etNote.setMaxLines(3);
+        if (!TextUtils.isEmpty(pendingContractorNote)) {
+            etNote.setText(pendingContractorNote);
+        }
+        tilNote.addView(etNote);
+        sheet.addView(tilNote);
+
+        MaterialButton btnCamera = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams camLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        camLp.bottomMargin = dp(8);
+        btnCamera.setLayoutParams(camLp);
+        btnCamera.setText("Take Photo with Camera");
+        btnCamera.setAllCaps(false);
+        btnCamera.setTextColor(Color.WHITE);
+        btnCamera.setTextSize(14f);
+        btnCamera.setTypeface(null, Typeface.BOLD);
+        btnCamera.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnCamera.setCornerRadius(dp(15));
+        btnCamera.setOnClickListener(v -> {
+            proofTicketId = ticket.getId();
+            pendingContractorNote = etNote.getText() != null ? etNote.getText().toString().trim() : "";
+            dismiss.run();
+            launchCamera(ticket.getId());
+        });
+        sheet.addView(btnCamera);
+
+        MaterialButton btnGallery = new MaterialButton(requireContext());
+        btnGallery.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        btnGallery.setText("Choose Photo from Gallery");
+        btnGallery.setAllCaps(false);
+        btnGallery.setTextColor(Color.WHITE);
+        btnGallery.setTextSize(14f);
+        btnGallery.setTypeface(null, Typeface.BOLD);
+        btnGallery.setBackgroundTintList(ColorStateList.valueOf(primary));
+        btnGallery.setCornerRadius(dp(15));
+        btnGallery.setOnClickListener(v -> {
+            proofTicketId = ticket.getId();
+            pendingContractorNote = etNote.getText() != null ? etNote.getText().toString().trim() : "";
+            dismiss.run();
+            pickPhotoLauncher.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                    .build());
+        });
+        sheet.addView(btnGallery);
+
+        sheet.addView(createCloseSheetButton("Cancel", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
     }
 
     private void launchCamera(String ticketId) {
@@ -378,30 +1074,29 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
             takePhotoLauncher.launch(cameraPhotoUri);
         } catch (IOException | IllegalArgumentException | ActivityNotFoundException e) {
             clearPendingProof();
-            toast("Can't open the camera: " + messageOf(e));
+            toast("Can't open camera: " + messageOf(e));
         }
     }
 
     private void uploadProofPhoto(@NonNull Uri photoUri) {
         String ticketId = proofTicketId;
+        String contractorNote = pendingContractorNote;
         clearPendingProof();
-        if (ticketId == null) {
-            return;
-        }
+        if (ticketId == null) return;
+
         adapter.setBusy(ticketId, true);
-        toast("Uploading proof photo…");
+        toast("Uploading repair proof photo...");
 
         Context appContext = requireContext().getApplicationContext();
         imageExecutor.execute(() -> {
             try {
-                // Compress off the main thread (NFR 1), then upload + update the ticket.
                 byte[] jpeg = ImageCompressor.compressForUpload(appContext.getContentResolver(), photoUri);
                 mainHandler.post(() -> repository.completeWithProof(ticketId, jpeg, staffUid, staffName,
-                        new TicketRepository.Callback() {
+                        contractorNote, isAdmin(), new TicketRepository.Callback() {
                             @Override
                             public void onSuccess() {
                                 adapter.setBusy(ticketId, false);
-                                toast("Proof uploaded. The ticket is now waiting for student verification.");
+                                toast("Proof uploaded • Now awaiting resident verification");
                             }
 
                             @Override
@@ -413,7 +1108,7 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
             } catch (IOException e) {
                 mainHandler.post(() -> {
                     adapter.setBusy(ticketId, false);
-                    toast("Couldn't read the photo: " + messageOf(e));
+                    toast("Couldn't read photo: " + messageOf(e));
                 });
             }
         });
@@ -421,104 +1116,1348 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
 
     private void clearPendingProof() {
         proofTicketId = null;
+        pendingContractorNote = null;
         cameraPhotoUri = null;
     }
 
-    // ---- Ticket details ------------------------------------------------------------------------
+    // ---- Resolved Today Summary Sheet (jiesync_ops_resolved_sheet) -------------------------
 
-    @Override
-    public void onViewDetails(@NonNull Ticket t) {
-        StringBuilder sb = new StringBuilder();
-        appendLine(sb, "Location", t.getFullLocation());
-        appendLine(sb, "Issue", t.getIssueLabel());
-        appendLine(sb, "AI severity", TicketAdapter.severityChipText(t).replace("⚡ ", "").replace("⚙ ", ""));
-        appendLine(sb, "Status", t.getStatus().getLabel());
-        appendLine(sb, "Reported", formatTime(t.getCreatedAt()));
-        if (!TextUtils.isEmpty(t.getAssignedStaffName())) appendLine(sb, "Assigned to", t.getAssignedStaffName());
-        if (t.getDispatchedAt() != null) appendLine(sb, "Dispatched", formatTime(t.getDispatchedAt()));
-        if (t.getRepairStartedAt() != null) appendLine(sb, "Repair started", formatTime(t.getRepairStartedAt()));
-        if (t.getCompletedAt() != null) appendLine(sb, "Completed", formatTime(t.getCompletedAt()));
-        if (!TextUtils.isEmpty(t.getDescription())) sb.append("\n“").append(t.getDescription().trim()).append("”");
+    private void showResolvedTodaySheet() {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
 
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Ticket #" + t.getDisplayCode())
-                .setMessage(sb.toString().trim())
-                .setPositiveButton("Close", null);
-        if (isWebUrl(t.getPhotoUrl())) {
-            dialog.setNeutralButton("Reporter photo", (d, w) -> openUrl(t.getPhotoUrl()));
-        }
-        if (isWebUrl(t.getProofPhotoUrl())) {
-            dialog.setNegativeButton("Proof photo", (d, w) -> openUrl(t.getProofPhotoUrl()));
-        }
-        dialog.show();
-    }
+        final String tag = "jiesync_ops_resolved_sheet";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
 
-    private static void appendLine(StringBuilder sb, String label, String value) {
-        sb.append(label).append(": ").append(value).append('\n');
-    }
+        FrameLayout overlay = createBaseOverlay(tag, 26);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
 
-    private static String formatTime(@Nullable Date date) {
-        if (date == null) return "–";
-        String clock = new SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(date);
-        return clock + " (" + TicketAdapter.formatDuration(System.currentTimeMillis() - date.getTime()) + " ago)";
-    }
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
 
-    private static boolean isWebUrl(@Nullable String url) {
-        return url != null && (url.startsWith("https://") || url.startsWith("http://"));
-    }
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("Resolved Today");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(19f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
 
-    private void openUrl(String url) {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (ActivityNotFoundException e) {
-            toast("No app available to open the photo.");
-        }
-    }
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText("Loading today's resolved tickets...");
+        tvSub.setTextColor(textSecondary);
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, dp(3), 0, dp(12));
+        sheet.addView(tvSub);
 
-    // ---- Staff identity, shift and testing helpers -------------------------------------------
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout listBox = new LinearLayout(requireContext());
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox);
 
-    private void loadStaffIdentity() {
-        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-        if (user == null) {
-            return; // not signed in yet (placeholder login): actions are recorded as "Maintenance Staff"
-        }
-        staffUid = user.getUid();
-        if (!TextUtils.isEmpty(user.getEmail())) {
-            staffName = user.getEmail();
-        }
-        // Prefer the full name saved at registration (users/{uid}.fullName, Module 1).
-        FirebaseFirestore.getInstance().collection("users").document(staffUid).get()
-                .addOnSuccessListener(doc -> {
-                    Object fullName = doc.get("fullName");
-                    if (fullName != null && !fullName.toString().trim().isEmpty()) {
-                        staffName = fullName.toString().trim();
+        int maxH = Math.min(dp(360), (int) (getResources().getDisplayMetrics().heightPixels * 0.48f));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+
+        sheet.addView(createCloseSheetButton("Close", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+
+        Calendar startOfToday = Calendar.getInstance();
+        startOfToday.set(Calendar.HOUR_OF_DAY, 0);
+        startOfToday.set(Calendar.MINUTE, 0);
+        startOfToday.set(Calendar.SECOND, 0);
+        startOfToday.set(Calendar.MILLISECOND, 0);
+
+        FirebaseFirestore.getInstance().collection(Ticket.COLLECTION)
+                .whereGreaterThanOrEqualTo(Ticket.FIELD_RESOLVED_AT, new Timestamp(startOfToday.getTime()))
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (!isAdded()) return;
+                    listBox.removeAllViews();
+                    List<DocumentSnapshot> resolvedDocs = new ArrayList<>();
+                    if (snapshot != null) {
+                        for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                            String st = doc.getString(Ticket.FIELD_STATUS);
+                            if (TicketStatus.RESOLVED.name().equalsIgnoreCase(st)) {
+                                resolvedDocs.add(doc);
+                            }
+                        }
                     }
+
+                    tvSub.setText(resolvedDocs.size() == 1
+                            ? "1 ticket resolved since midnight"
+                            : resolvedDocs.size() + " tickets resolved since midnight");
+
+                    if (resolvedDocs.isEmpty()) {
+                        MaterialCardView emptyCard = new MaterialCardView(requireContext());
+                        emptyCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+                        emptyCard.setRadius(dp(16));
+                        emptyCard.setCardElevation(0f);
+                        emptyCard.setStrokeWidth(0);
+                        TextView tvEmpty = new TextView(requireContext());
+                        tvEmpty.setText("No tickets resolved yet today.");
+                        tvEmpty.setTextColor(textSecondary);
+                        tvEmpty.setTextSize(13f);
+                        tvEmpty.setPadding(dp(14), dp(16), dp(14), dp(16));
+                        emptyCard.addView(tvEmpty);
+                        listBox.addView(emptyCard);
+                        return;
+                    }
+
+                    for (DocumentSnapshot doc : resolvedDocs) {
+                        String id = doc.getId();
+                        String shortId = id.length() > 6 ? id.substring(0, 6).toUpperCase(Locale.ROOT) : id.toUpperCase(Locale.ROOT);
+                        String zone = doc.getString(Ticket.FIELD_ZONE);
+                        String block = doc.getString(Ticket.FIELD_BLOCK);
+                        String floor = doc.getString(Ticket.FIELD_FLOOR);
+                        String issue = doc.getString(Ticket.FIELD_ISSUE_TYPE);
+                        String staff = doc.getString(Ticket.FIELD_ASSIGNED_STAFF_NAME);
+                        String note = doc.getString(Ticket.FIELD_CONTRACTOR_NOTE);
+                        String resType = doc.getString(Ticket.FIELD_RESOLUTION_TYPE);
+                        Date createdAt = doc.getDate(Ticket.FIELD_CREATED_AT);
+                        Date completedAt = doc.getDate(Ticket.FIELD_COMPLETED_AT);
+                        Date resolvedAt = doc.getDate(Ticket.FIELD_RESOLVED_AT);
+
+                        Ticket temp = new Ticket(id).setZone(zone).setBlock(block).setFloor(floor).setIssueType(issue);
+                        double waterSaved = WaterSavingsCalculator.calculateTicketWaterSaved(
+                                issue, createdAt, completedAt != null ? completedAt : resolvedAt, resType);
+
+                        MaterialCardView card = new MaterialCardView(requireContext());
+                        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        cLp.bottomMargin = dp(10);
+                        card.setLayoutParams(cLp);
+                        card.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+                        card.setRadius(dp(16));
+                        card.setCardElevation(0f);
+                        card.setStrokeWidth(0);
+
+                        LinearLayout inner = new LinearLayout(requireContext());
+                        inner.setOrientation(LinearLayout.VERTICAL);
+                        inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+                        String resBadge = Ticket.RESOLUTION_DISMISSED_INVALID.equalsIgnoreCase(resType)
+                                ? "Dismissed Invalid" : "Verified Fix";
+                        TextView tvHeader = new TextView(requireContext());
+                        tvHeader.setText("Ticket #JS-" + shortId + " • " + resBadge);
+                        tvHeader.setTextColor(Ticket.RESOLUTION_DISMISSED_INVALID.equalsIgnoreCase(resType) ? primary : emerald);
+                        tvHeader.setTextSize(11.5f);
+                        tvHeader.setTypeface(null, Typeface.BOLD);
+                        inner.addView(tvHeader);
+
+                        TextView tvLoc = new TextView(requireContext());
+                        tvLoc.setText(temp.getLocationTitle() + " • " + temp.getIssueLabel());
+                        tvLoc.setTextColor(textPrimary);
+                        tvLoc.setTextSize(13.5f);
+                        tvLoc.setTypeface(null, Typeface.BOLD);
+                        tvLoc.setPadding(0, dp(3), 0, 0);
+                        inner.addView(tvLoc);
+
+                        StringBuilder meta = new StringBuilder();
+                        if (!TextUtils.isEmpty(staff)) meta.append("By ").append(staff);
+                        if (resolvedAt != null) {
+                            if (meta.length() > 0) meta.append("  •  ");
+                            meta.append(new SimpleDateFormat("h:mm a", Locale.getDefault()).format(resolvedAt));
+                        }
+                        if (waterSaved > 0) {
+                            if (meta.length() > 0) meta.append("  •  ");
+                            meta.append(WaterSavingsCalculator.formatWaterSaved(waterSaved)).append(" saved");
+                        }
+                        TextView tvMeta = new TextView(requireContext());
+                        tvMeta.setText(meta.toString());
+                        tvMeta.setTextColor(textSecondary);
+                        tvMeta.setTextSize(11.5f);
+                        tvMeta.setPadding(0, dp(3), 0, 0);
+                        inner.addView(tvMeta);
+
+                        if (!TextUtils.isEmpty(note)) {
+                            TextView tvNote = new TextView(requireContext());
+                            tvNote.setText("Note: “" + note.trim() + "”");
+                            tvNote.setTextColor(textSecondary);
+                            tvNote.setTextSize(11.5f);
+                            tvNote.setPadding(0, dp(4), 0, 0);
+                            inner.addView(tvNote);
+                        }
+
+                        card.addView(inner);
+                        listBox.addView(card);
+                    }
+                })
+                .addOnFailureListener(err -> {
+                    if (!isAdded()) return;
+                    tvSub.setText("Couldn't load resolved tickets: " + messageOf(err));
                 });
     }
 
-    private void confirmEndShift() {
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("End shift?")
-                .setMessage("You will be signed out of the operations dashboard.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Sign out", (dialog, which) -> {
-                    GlassBanner.show(getActivity(), "Signed out • Shift ended");
-                    if (getActivity() instanceof MainActivity) {
-                        LoginScreen.logout((MainActivity) getActivity());
+    // ---- Liquid Glass Ticket Details Sheet (With Inline Before/After Photos & Direct CTA) -----
+
+    @Override
+    public void onViewDetails(@NonNull Ticket t) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_ops_detail";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 26);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+
+        // Title + Status Row
+        LinearLayout hdr = new LinearLayout(requireContext());
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvTitle.setText("Ticket #" + t.getDisplayCode());
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(19f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        hdr.addView(tvTitle);
+
+        TextView tvStatus = new TextView(requireContext());
+        tvStatus.setText(t.getStatus().getLabel());
+        tvStatus.setTextColor(primary);
+        tvStatus.setTextSize(11.5f);
+        tvStatus.setTypeface(null, Typeface.BOLD);
+        tvStatus.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable statusBg = new GradientDrawable();
+        statusBg.setColor(ContextCompat.getColor(requireContext(), R.color.pill_blue_bg));
+        statusBg.setCornerRadius(dp(12));
+        tvStatus.setBackground(statusBg);
+        hdr.addView(tvStatus);
+        sheet.addView(hdr);
+
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout body = new LinearLayout(requireContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, dp(10), 0, dp(6));
+        scroll.addView(body);
+
+        // Metadata Card
+        MaterialCardView metaCard = new MaterialCardView(requireContext());
+        metaCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+        metaCard.setRadius(dp(16));
+        metaCard.setCardElevation(0f);
+        metaCard.setStrokeWidth(0);
+        LinearLayout metaInner = new LinearLayout(requireContext());
+        metaInner.setOrientation(LinearLayout.VERTICAL);
+        metaInner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        addMetaRow(metaInner, "Location", t.getFullLocation(), textSecondary, textPrimary);
+        addMetaRow(metaInner, "Issue", t.getIssueLabel(), textSecondary, textPrimary);
+        addMetaRow(metaInner, "AI Severity", TicketAdapter.severityChipText(t).replace("⚡ ", "").replace("⚙ ", ""), textSecondary, textPrimary);
+        addMetaRow(metaInner, "Reported", formatTime(t.getCreatedAt()), textSecondary, textPrimary);
+        if (!TextUtils.isEmpty(t.getAssignedStaffName())) {
+            addMetaRow(metaInner, "Assigned To", t.getAssignedStaffName(), textSecondary, textPrimary);
+        }
+        if (t.getDispatchedAt() != null) addMetaRow(metaInner, "Dispatched", formatTime(t.getDispatchedAt()), textSecondary, textPrimary);
+        if (t.getRepairStartedAt() != null) addMetaRow(metaInner, "Repair Started", formatTime(t.getRepairStartedAt()), textSecondary, textPrimary);
+        if (t.getCompletedAt() != null) addMetaRow(metaInner, "Proof Uploaded", formatTime(t.getCompletedAt()), textSecondary, textPrimary);
+        metaCard.addView(metaInner);
+        body.addView(metaCard);
+
+        // Contractor / Reporter Notes
+        if (!TextUtils.isEmpty(t.getDescription())) {
+            TextView tvNoteHdr = new TextView(requireContext());
+            tvNoteHdr.setText("Incident & Voice Notes");
+            tvNoteHdr.setTextColor(textSecondary);
+            tvNoteHdr.setTextSize(11.5f);
+            tvNoteHdr.setTypeface(null, Typeface.BOLD);
+            tvNoteHdr.setPadding(0, dp(12), 0, dp(4));
+            body.addView(tvNoteHdr);
+
+            TextView tvDesc = new TextView(requireContext());
+            tvDesc.setText("“" + t.getDescription().trim() + "”");
+            tvDesc.setTextColor(textPrimary);
+            tvDesc.setTextSize(13f);
+            body.addView(tvDesc);
+        }
+
+        if (!TextUtils.isEmpty(t.getContractorNote())) {
+            TextView tvCNoteHdr = new TextView(requireContext());
+            tvCNoteHdr.setText("Contractor Repair Note");
+            tvCNoteHdr.setTextColor(textSecondary);
+            tvCNoteHdr.setTextSize(11.5f);
+            tvCNoteHdr.setTypeface(null, Typeface.BOLD);
+            tvCNoteHdr.setPadding(0, dp(10), 0, dp(4));
+            body.addView(tvCNoteHdr);
+
+            TextView tvCNote = new TextView(requireContext());
+            tvCNote.setText("“" + t.getContractorNote().trim() + "”");
+            tvCNote.setTextColor(emerald);
+            tvCNote.setTextSize(13f);
+            tvCNote.setTypeface(null, Typeface.BOLD);
+            body.addView(tvCNote);
+        }
+
+        // Inline Before (up to 3 resident photos) & After Photo Strip (tappable to zoom!)
+        List<String> residentPhotos = new ArrayList<>();
+        for (String u : t.getPhotoUrls()) {
+            if (hasPhoto(u) && residentPhotos.size() < 3) {
+                residentPhotos.add(u);
+            }
+        }
+        if (residentPhotos.isEmpty() && hasPhoto(t.getPhotoUrl())) {
+            residentPhotos.add(t.getPhotoUrl());
+        }
+        boolean hasAfter = hasPhoto(t.getProofPhotoUrl());
+        if (!residentPhotos.isEmpty() || hasAfter) {
+            TextView tvPhotoHdr = new TextView(requireContext());
+            tvPhotoHdr.setText("Photo Evidence (Tap to enlarge)");
+            tvPhotoHdr.setTextColor(textSecondary);
+            tvPhotoHdr.setTextSize(11.5f);
+            tvPhotoHdr.setTypeface(null, Typeface.BOLD);
+            tvPhotoHdr.setPadding(0, dp(14), 0, dp(6));
+            body.addView(tvPhotoHdr);
+
+            HorizontalScrollView photoScroll = new HorizontalScrollView(requireContext());
+            photoScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout photoRow = new LinearLayout(requireContext());
+            photoRow.setOrientation(LinearLayout.HORIZONTAL);
+            int totalTiles = residentPhotos.size() + (hasAfter ? 1 : 0);
+            for (int i = 0; i < residentPhotos.size(); i++) {
+                String label = residentPhotos.size() == 1 ? "Before (Resident)" : "Resident #" + (i + 1);
+                boolean addMargin = (i < totalTiles - 1);
+                photoRow.addView(createInlinePhotoTileFixed(label, residentPhotos.get(i), addMargin));
+            }
+            if (hasAfter) {
+                photoRow.addView(createInlinePhotoTileFixed("After (Proof)", t.getProofPhotoUrl(), false));
+            }
+            photoScroll.addView(photoRow);
+            body.addView(photoScroll);
+        }
+
+        int maxScrollH = Math.min(dp(380), (int) (getResources().getDisplayMetrics().heightPixels * 0.52f));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
+
+        // Direct Primary Action CTA inside Details Sheet (respecting ownership lock)
+        if (t.getStatus().canStaffAdvance()) {
+            String assignedUid = t.getAssignedStaffUid();
+            boolean lockedByOther = (t.getStatus() == TicketStatus.DISPATCHED || t.getStatus() == TicketStatus.IN_REPAIR)
+                    && !TextUtils.isEmpty(assignedUid)
+                    && !assignedUid.equals(staffUid)
+                    && !isAdmin();
+
+            MaterialButton btnAdvance = new MaterialButton(requireContext());
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            aLp.topMargin = dp(10);
+            btnAdvance.setLayoutParams(aLp);
+            btnAdvance.setAllCaps(false);
+            btnAdvance.setTextColor(Color.WHITE);
+            btnAdvance.setTextSize(14f);
+            btnAdvance.setTypeface(null, Typeface.BOLD);
+            btnAdvance.setCornerRadius(dp(15));
+            if (lockedByOther) {
+                String name = t.getAssignedStaffName();
+                String shortN = !TextUtils.isEmpty(name) && name.trim().contains(" ")
+                        ? name.trim().substring(0, name.trim().indexOf(' '))
+                        : (!TextUtils.isEmpty(name) ? name.trim() : "staff");
+                btnAdvance.setText("Assigned to " + shortN);
+                btnAdvance.setEnabled(false);
+                btnAdvance.setAlpha(0.55f);
+                btnAdvance.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.slate_gray)));
+            } else {
+                btnAdvance.setText(primaryLabelForStatus(t.getStatus()));
+                btnAdvance.setBackgroundTintList(ColorStateList.valueOf(
+                        t.getStatus() == TicketStatus.DISPATCHED ? primary : emerald));
+                btnAdvance.setOnClickListener(v -> {
+                    dismiss.run();
+                    onPrimaryAction(t);
+                });
+            }
+            sheet.addView(btnAdvance);
+        }
+
+        // Release Ticket (for DISPATCHED tickets owned by current staff or ADMIN)
+        if (t.getStatus() == TicketStatus.DISPATCHED
+                && (isAdmin() || (!TextUtils.isEmpty(staffUid) && staffUid.equals(t.getAssignedStaffUid())))) {
+            MaterialButton btnRelease = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            rLp.topMargin = dp(6);
+            btnRelease.setLayoutParams(rLp);
+            btnRelease.setText("Release Ticket");
+            btnRelease.setAllCaps(false);
+            btnRelease.setTextColor(ContextCompat.getColor(requireContext(), R.color.pill_amber_text));
+            btnRelease.setTextSize(13.5f);
+            btnRelease.setTypeface(null, Typeface.BOLD);
+            btnRelease.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.pill_amber_bg)));
+            btnRelease.setCornerRadius(dp(14));
+            btnRelease.setOnClickListener(v -> {
+                dismiss.run();
+                showConfirmActionSheet(
+                        "Release Ticket?",
+                        "Ticket #" + t.getDisplayCode() + " will return to Reported status so another technician can pick it up.",
+                        "Release Ticket",
+                        ContextCompat.getColor(requireContext(), R.color.amber_warn),
+                        () -> {
+                            adapter.setBusy(t.getId(), true);
+                            repository.releaseTicket(t.getId(), staffUid, isAdmin(), new TicketRepository.Callback() {
+                                @Override
+                                public void onSuccess() {
+                                    adapter.setBusy(t.getId(), false);
+                                    toast("Ticket #" + t.getDisplayCode() + " released to queue");
+                                }
+
+                                @Override
+                                public void onFailure(@NonNull Exception error) {
+                                    adapter.setBusy(t.getId(), false);
+                                    toast("Release failed: " + messageOf(error));
+                                }
+                            });
+                        }
+                );
+            });
+            sheet.addView(btnRelease);
+        }
+
+        // Dismiss Invalid / Duplicate (for REPORTED tickets or ADMIN)
+        if ((t.getStatus() == TicketStatus.REPORTED || isAdmin()) && t.getStatus() != TicketStatus.RESOLVED) {
+            MaterialButton btnDismiss = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            dLp.topMargin = dp(6);
+            btnDismiss.setLayoutParams(dLp);
+            btnDismiss.setText("Dismiss Invalid / Duplicate");
+            btnDismiss.setAllCaps(false);
+            btnDismiss.setTextColor(ContextCompat.getColor(requireContext(), R.color.pill_red_text));
+            btnDismiss.setTextSize(13.5f);
+            btnDismiss.setTypeface(null, Typeface.BOLD);
+            btnDismiss.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.pill_red_bg)));
+            btnDismiss.setCornerRadius(dp(14));
+            btnDismiss.setOnClickListener(v -> {
+                dismiss.run();
+                String[] reasons = {"Duplicate report", "No issue found on inspection", "Non-facility / spam photo"};
+                showLiquidPickerSheet("Dismiss Invalid / Duplicate", reasons, null, "jiesync_ops_option_picker", reason -> {
+                    adapter.setBusy(t.getId(), true);
+                    repository.dismissInvalidTicket(t.getId(), staffUid, staffName, reason, new TicketRepository.Callback() {
+                        @Override
+                        public void onSuccess() {
+                            adapter.setBusy(t.getId(), false);
+                            toast("Ticket #" + t.getDisplayCode() + " dismissed (" + reason + ")");
+                        }
+
+                        @Override
+                        public void onFailure(@NonNull Exception error) {
+                            adapter.setBusy(t.getId(), false);
+                            toast("Dismiss failed: " + messageOf(error));
+                        }
+                    });
+                });
+            });
+            sheet.addView(btnDismiss);
+        }
+
+        sheet.addView(createCloseSheetButton("Close", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    private void addMetaRow(LinearLayout parent, String label, String value, int labelColor, int valueColor) {
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(5);
+        row.setLayoutParams(lp);
+
+        TextView tvL = new TextView(requireContext());
+        tvL.setLayoutParams(new LinearLayout.LayoutParams(dp(100), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvL.setText(label);
+        tvL.setTextColor(labelColor);
+        tvL.setTextSize(12f);
+        row.addView(tvL);
+
+        TextView tvV = new TextView(requireContext());
+        tvV.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvV.setText(value);
+        tvV.setTextColor(valueColor);
+        tvV.setTextSize(12.5f);
+        tvV.setTypeface(null, Typeface.BOLD);
+        row.addView(tvV);
+
+        parent.addView(row);
+    }
+
+    private View createInlinePhotoTileFixed(String caption, String photoRef, boolean addEndMargin) {
+        MaterialCardView card = new MaterialCardView(requireContext());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(144), dp(124));
+        if (addEndMargin) lp.setMarginEnd(dp(8));
+        card.setLayoutParams(lp);
+        card.setRadius(dp(14));
+        card.setCardElevation(dp(2));
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(ContextCompat.getColor(requireContext(), R.color.glass_card_stroke));
+
+        FrameLayout frame = new FrameLayout(requireContext());
+        ImageView iv = new ImageView(requireContext());
+        iv.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setImageResource(R.drawable.bg_before_leak_art);
+        frame.addView(iv);
+
+        TextView badge = new TextView(requireContext());
+        badge.setText(caption);
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(10.5f);
+        badge.setTypeface(null, Typeface.BOLD);
+        badge.setBackgroundColor(Color.parseColor("#B30F172A"));
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        bLp.setMargins(dp(6), 0, 0, dp(6));
+        frame.addView(badge, bLp);
+
+        card.addView(frame);
+        card.setOnClickListener(v -> showPhotoPreviewOverlay(caption, photoRef));
+        RemoteImageLoader.load(requireContext(), photoRef, iv, R.drawable.bg_before_leak_art);
+        return card;
+    }
+
+    private static boolean hasPhoto(@Nullable String url) {
+        return url != null && (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:image/"));
+    }
+
+    private void showPhotoPreviewOverlay(String title, String photoRef) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+        final String tag = "jiesync_photo_viewer";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 32);
+        overlay.setBackgroundColor(Color.parseColor("#CC06090F"));
+
+        LinearLayout card = new LinearLayout(requireContext());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        lp.setMargins(dp(18), dp(40), dp(18), dp(40));
+        card.setLayoutParams(lp);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setClickable(true);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(title);
+        tvTitle.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        tvTitle.setTextSize(17f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        card.addView(tvTitle);
+
+        ImageView iv = new ImageView(requireContext());
+        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300));
+        ivLp.topMargin = dp(12);
+        iv.setLayoutParams(ivLp);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(iv);
+
+        card.addView(createCloseSheetButton("Close", () -> contentRoot.removeView(overlay)));
+        overlay.setOnClickListener(v -> contentRoot.removeView(overlay));
+        overlay.addView(card);
+        contentRoot.addView(overlay);
+
+        RemoteImageLoader.load(requireContext(), photoRef, iv, R.drawable.bg_before_leak_art);
+    }
+
+    // ---- Entrance-Only Door QR Sticker Generator Sheet ---------------------------------------
+
+    private void showDoorQrGeneratorSheet() {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_admin_qr_sheet";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        final String[] selected = {"KK10", "Block B", "Ground Floor"};
+        final Bitmap[] currentSticker = {null};
+
+        FrameLayout overlay = createBaseOverlay(tag, 26);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int pillBlueBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("Restroom Entrance QR Generator");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(18.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText("Mount at a restroom entrance — scanning prefills Building, Block & Floor, and residents pick the cubicle or sink.");
+        tvSub.setTextColor(textSecondary);
+        tvSub.setTextSize(12f);
+        tvSub.setPadding(0, dp(3), 0, dp(12));
+        sheet.addView(tvSub);
+
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout body = new LinearLayout(requireContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        scroll.addView(body);
+
+        // 3 Entrance Location Chips (Building, Block, Floor)
+        LinearLayout row1 = new LinearLayout(requireContext());
+        row1.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+
+        MaterialButton btnBuilding = createQrPickerChip(selected[0], pillBlueBg, primary);
+        MaterialButton btnBlock = createQrPickerChip(selected[1], pillBlueBg, primary);
+        MaterialButton btnFloor = createQrPickerChip(selected[2], pillBlueBg, primary);
+
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(36), 1.2f);
+        c1.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(36), 0.95f);
+        c2.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams c3 = new LinearLayout.LayoutParams(0, dp(36), 1.15f);
+
+        row1.addView(btnBuilding, c1);
+        row1.addView(btnBlock, c2);
+        row1.addView(btnFloor, c3);
+        body.addView(row1);
+
+        MaterialCardView qrCard = new MaterialCardView(requireContext());
+        LinearLayout.LayoutParams qrCardLp = new LinearLayout.LayoutParams(dp(220), dp(264));
+        qrCardLp.topMargin = dp(12);
+        qrCard.setLayoutParams(qrCardLp);
+        qrCard.setCardBackgroundColor(Color.WHITE);
+        qrCard.setRadius(dp(18));
+        qrCard.setCardElevation(dp(4));
+        qrCard.setStrokeColor(emerald);
+        qrCard.setStrokeWidth(dp(1));
+
+        ImageView ivQr = new ImageView(requireContext());
+        ivQr.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ivQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ivQr.setPadding(dp(6), dp(6), dp(6), dp(6));
+        qrCard.addView(ivQr);
+        body.addView(qrCard);
+
+        TextView tvPayload = new TextView(requireContext());
+        tvPayload.setTextColor(textSecondary);
+        tvPayload.setTextSize(10.5f);
+        tvPayload.setGravity(Gravity.CENTER);
+        tvPayload.setPadding(dp(8), dp(8), dp(8), dp(4));
+        body.addView(tvPayload);
+
+        Runnable refreshQr = () -> {
+            btnBuilding.setText(selected[0] + " ▾");
+            btnBlock.setText(selected[1] + " ▾");
+            btnFloor.setText(selected[2] + " ▾");
+            Bitmap sticker = DoorQrCodec.renderDoorSticker(selected[0], selected[1], selected[2]);
+            if (sticker != null) {
+                currentSticker[0] = sticker;
+                ivQr.setImageBitmap(sticker);
+            }
+            tvPayload.setText(DoorQrCodec.encodePayload(selected[0], selected[1], selected[2]));
+        };
+        refreshQr.run();
+
+        btnBuilding.setOnClickListener(v -> showLiquidPickerSheet("Select Building / KK",
+                CampusDirectory.getReportableBuildingNames(), selected[0], "jiesync_ops_option_picker", val -> {
+                    selected[0] = val;
+                    String[] blocks = CampusDirectory.getBlocksFor(val);
+                    if (!Arrays.asList(blocks).contains(selected[1]) && blocks.length > 0) {
+                        selected[1] = blocks[0];
                     }
+                    String[] floors = CampusDirectory.getFloorsFor(val);
+                    if (!Arrays.asList(floors).contains(selected[2]) && floors.length > 0) {
+                        selected[2] = floors[0];
+                    }
+                    refreshQr.run();
+                }));
+        btnBlock.setOnClickListener(v -> showLiquidPickerSheet("Select Block",
+                CampusDirectory.getBlocksFor(selected[0]), selected[1], "jiesync_ops_option_picker", val -> {
+                    selected[1] = val;
+                    refreshQr.run();
+                }));
+        btnFloor.setOnClickListener(v -> showLiquidPickerSheet("Select Floor",
+                CampusDirectory.getFloorsFor(selected[0]), selected[2], "jiesync_ops_option_picker", val -> {
+                    selected[2] = val;
+                    refreshQr.run();
+                }));
+
+        int maxScrollH = Math.min(dp(370), (int) (getResources().getDisplayMetrics().heightPixels * 0.50f));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
+
+        MaterialButton btnShare = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        sLp.topMargin = dp(10);
+        btnShare.setLayoutParams(sLp);
+        btnShare.setText("Share / Save Printable Sticker");
+        btnShare.setAllCaps(false);
+        btnShare.setTextColor(Color.WHITE);
+        btnShare.setTextSize(14f);
+        btnShare.setTypeface(null, Typeface.BOLD);
+        btnShare.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnShare.setCornerRadius(dp(15));
+        btnShare.setOnClickListener(v -> shareQrSticker(currentSticker[0], selected[0], selected[1], selected[2]));
+        sheet.addView(btnShare);
+
+        sheet.addView(createCloseSheetButton("Close", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    // ---- Staff / Admin Shift & Profile Sheet -------------------------------------------------
+
+    private void showShiftProfileSheet() {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_ops_shift_sheet";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 26);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int redText = ContextCompat.getColor(requireContext(), R.color.pill_red_text);
+        int redBg = ContextCompat.getColor(requireContext(), R.color.pill_red_bg);
+
+        boolean admin = isAdmin();
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(admin ? "UM System Admin Console" : "Maintenance Staff Shift");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(19f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout body = new LinearLayout(requireContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+
+        // Identity Summary Card
+        MaterialCardView idCard = new MaterialCardView(requireContext());
+        LinearLayout.LayoutParams idLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        idLp.topMargin = dp(12);
+        idCard.setLayoutParams(idLp);
+        idCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+        idCard.setRadius(dp(16));
+        idCard.setCardElevation(0f);
+        idCard.setStrokeWidth(0);
+
+        LinearLayout idInner = new LinearLayout(requireContext());
+        idInner.setOrientation(LinearLayout.VERTICAL);
+        idInner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        TextView tvName = new TextView(requireContext());
+        tvName.setText(staffName);
+        tvName.setTextColor(textPrimary);
+        tvName.setTextSize(15.5f);
+        tvName.setTypeface(null, Typeface.BOLD);
+        idInner.addView(tvName);
+
+        TextView tvEmail = new TextView(requireContext());
+        tvEmail.setText((!staffEmail.isEmpty() ? staffEmail : "UM Operations")
+                + " • " + (admin ? "ADMIN" : "STAFF"));
+        tvEmail.setTextColor(textSecondary);
+        tvEmail.setTextSize(12f);
+        tvEmail.setPadding(0, dp(2), 0, dp(10));
+        idInner.addView(tvEmail);
+
+        int critical = 0, inProg = 0, slaTotal = 0, slaWithin = 0;
+        long now = System.currentTimeMillis();
+        for (Ticket t : latestTickets) {
+            if (t.getSeverity() == Severity.CRITICAL && t.getStatus().canStaffAdvance()) critical++;
+            if (t.getStatus() == TicketStatus.DISPATCHED || t.getStatus() == TicketStatus.IN_REPAIR) inProg++;
+            if (t.getCreatedAt() != null) {
+                slaTotal++;
+                if (t.getCreatedAt().getTime() + t.getSeverity().getSlaMillis() >= now) {
+                    slaWithin++;
+                }
+            }
+        }
+
+        TextView tvStats = new TextView(requireContext());
+        tvStats.setText("Active Queue: " + latestTickets.size()
+                + "  •  Critical: " + critical
+                + "  •  In Progress: " + inProg
+                + "  •  Resolved Today: " + resolvedTodayCount);
+        tvStats.setTextColor(emerald);
+        tvStats.setTextSize(12f);
+        tvStats.setTypeface(null, Typeface.BOLD);
+        idInner.addView(tvStats);
+
+        idCard.addView(idInner);
+        body.addView(idCard);
+
+        if (admin) {
+            // SDG 6 Campus Analytics Card (FR5.3)
+            MaterialCardView sdgCard = new MaterialCardView(requireContext());
+            LinearLayout.LayoutParams sdgLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sdgLp.topMargin = dp(10);
+            sdgCard.setLayoutParams(sdgLp);
+            sdgCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+            sdgCard.setRadius(dp(16));
+            sdgCard.setCardElevation(0f);
+            sdgCard.setStrokeWidth(0);
+
+            LinearLayout sdgInner = new LinearLayout(requireContext());
+            sdgInner.setOrientation(LinearLayout.VERTICAL);
+            sdgInner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            TextView tvSdgHdr = new TextView(requireContext());
+            tvSdgHdr.setText("SDG 6 Campus Analytics");
+            tvSdgHdr.setTextColor(primary);
+            tvSdgHdr.setTextSize(13.5f);
+            tvSdgHdr.setTypeface(null, Typeface.BOLD);
+            tvSdgHdr.setPadding(0, 0, 0, dp(8));
+            sdgInner.addView(tvSdgHdr);
+
+            double totalWaterSaved = DataManager.getInstance().getTotalCampusWaterSavedLiters();
+            addMetaRow(sdgInner, "Water Saved", WaterSavingsCalculator.formatWaterSaved(totalWaterSaved), textSecondary, emerald);
+            addMetaRow(sdgInner, "Active vs Resolved", latestTickets.size() + " active  •  " + resolvedTodayCount + " today", textSecondary, textPrimary);
+            int slaPct = slaTotal == 0 ? 100 : (int) Math.round((slaWithin * 100.0) / slaTotal);
+            String slaText = slaTotal == 0 ? "100% (no active SLA)" : slaPct + "% within SLA (" + slaWithin + "/" + slaTotal + ")";
+            addMetaRow(sdgInner, "SLA Compliance", slaText, textSecondary, textPrimary);
+
+            List<RestroomFacility> facilities = new ArrayList<>(DataManager.getInstance().getFacilities("ALL", ""));
+            Collections.sort(facilities, (a, b) -> {
+                int cmp = Integer.compare(a.getHealthPercentage(), b.getHealthPercentage());
+                return cmp != 0 ? cmp : Integer.compare(b.getReportCount(), a.getReportCount());
+            });
+            if (!facilities.isEmpty()) {
+                TextView tvHealthHdr = new TextView(requireContext());
+                tvHealthHdr.setText("Top 3 Zones Needing Attention");
+                tvHealthHdr.setTextColor(textSecondary);
+                tvHealthHdr.setTextSize(11.5f);
+                tvHealthHdr.setTypeface(null, Typeface.BOLD);
+                tvHealthHdr.setPadding(0, dp(8), 0, dp(4));
+                sdgInner.addView(tvHealthHdr);
+
+                int limit = Math.min(3, facilities.size());
+                for (int i = 0; i < limit; i++) {
+                    RestroomFacility f = facilities.get(i);
+                    int health = f.getHealthPercentage();
+                    int hColor = health >= 85 ? emerald
+                            : (health >= 65 ? ContextCompat.getColor(requireContext(), R.color.amber_warn)
+                            : ContextCompat.getColor(requireContext(), R.color.emergency_red));
+                    addMetaRow(sdgInner,
+                            f.getLocationTag(),
+                            health + "% (" + f.getOperationalRestrooms() + "/" + f.getTotalRestrooms() + " ok)",
+                            textSecondary,
+                            hColor);
+                }
+            }
+            sdgCard.addView(sdgInner);
+            body.addView(sdgCard);
+
+            // Staff Provisioning Tool (FR1.2)
+            MaterialCardView roleCard = new MaterialCardView(requireContext());
+            LinearLayout.LayoutParams roleLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            roleLp.topMargin = dp(10);
+            roleCard.setLayoutParams(roleLp);
+            roleCard.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_track_fill));
+            roleCard.setRadius(dp(16));
+            roleCard.setCardElevation(0f);
+            roleCard.setStrokeWidth(0);
+
+            LinearLayout roleInner = new LinearLayout(requireContext());
+            roleInner.setOrientation(LinearLayout.VERTICAL);
+            roleInner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            TextView tvRoleHdr = new TextView(requireContext());
+            tvRoleHdr.setText("Staff Provisioning (FR1.2)");
+            tvRoleHdr.setTextColor(textPrimary);
+            tvRoleHdr.setTextSize(13.5f);
+            tvRoleHdr.setTypeface(null, Typeface.BOLD);
+            roleInner.addView(tvRoleHdr);
+
+            TextView tvRoleSub = new TextView(requireContext());
+            tvRoleSub.setText("Assign or revoke STAFF role for @um.edu.my accounts");
+            tvRoleSub.setTextColor(textSecondary);
+            tvRoleSub.setTextSize(11.5f);
+            tvRoleSub.setPadding(0, dp(2), 0, dp(8));
+            roleInner.addView(tvRoleSub);
+
+            TextInputLayout tilEmail = new TextInputLayout(requireContext(), null,
+                    com.google.android.material.R.style.Widget_Material3_TextInputLayout_OutlinedBox);
+            tilEmail.setHint("Staff email (e.g. ali@um.edu.my)");
+            TextInputEditText etEmail = new TextInputEditText(tilEmail.getContext());
+            etEmail.setTextColor(textPrimary);
+            etEmail.setTextSize(13f);
+            etEmail.setSingleLine(true);
+            tilEmail.addView(etEmail);
+            roleInner.addView(tilEmail);
+
+            LinearLayout roleBtns = new LinearLayout(requireContext());
+            roleBtns.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rbLp.topMargin = dp(8);
+            roleBtns.setLayoutParams(rbLp);
+
+            MaterialButton btnAssignStaff = new MaterialButton(requireContext());
+            LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            asLp.setMarginEnd(dp(6));
+            btnAssignStaff.setLayoutParams(asLp);
+            btnAssignStaff.setText("Assign STAFF");
+            btnAssignStaff.setAllCaps(false);
+            btnAssignStaff.setTextColor(Color.WHITE);
+            btnAssignStaff.setTextSize(12.5f);
+            btnAssignStaff.setTypeface(null, Typeface.BOLD);
+            btnAssignStaff.setBackgroundTintList(ColorStateList.valueOf(emerald));
+            btnAssignStaff.setCornerRadius(dp(12));
+            btnAssignStaff.setInsetTop(0);
+            btnAssignStaff.setInsetBottom(0);
+
+            MaterialButton btnSetStudent = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            btnSetStudent.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1f));
+            btnSetStudent.setText("Set STUDENT");
+            btnSetStudent.setAllCaps(false);
+            btnSetStudent.setTextColor(textPrimary);
+            btnSetStudent.setTextSize(12.5f);
+            btnSetStudent.setTypeface(null, Typeface.BOLD);
+            btnSetStudent.setBackgroundTintList(ColorStateList.valueOf(
+                    resolveThemeColor(com.google.android.material.R.attr.colorSurface)));
+            btnSetStudent.setCornerRadius(dp(12));
+            btnSetStudent.setInsetTop(0);
+            btnSetStudent.setInsetBottom(0);
+
+            btnAssignStaff.setOnClickListener(v -> {
+                String raw = etEmail.getText() != null ? etEmail.getText().toString().trim() : "";
+                provisionUserRole(raw, LoginScreen.ROLE_STAFF, btnAssignStaff, btnSetStudent);
+            });
+            btnSetStudent.setOnClickListener(v -> {
+                String raw = etEmail.getText() != null ? etEmail.getText().toString().trim() : "";
+                provisionUserRole(raw, LoginScreen.ROLE_STUDENT, btnAssignStaff, btnSetStudent);
+            });
+
+            roleBtns.addView(btnAssignStaff);
+            roleBtns.addView(btnSetStudent);
+            roleInner.addView(roleBtns);
+            roleCard.addView(roleInner);
+            body.addView(roleCard);
+        }
+
+        int maxScrollH = Math.min(dp(440), (int) (getResources().getDisplayMetrics().heightPixels * 0.58f));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, admin ? maxScrollH : ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        MaterialButton btnSignOut = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams outLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        outLp.topMargin = dp(12);
+        btnSignOut.setLayoutParams(outLp);
+        btnSignOut.setText("End Shift & Sign Out");
+        btnSignOut.setAllCaps(false);
+        btnSignOut.setTextColor(redText);
+        btnSignOut.setTextSize(14f);
+        btnSignOut.setTypeface(null, Typeface.BOLD);
+        btnSignOut.setBackgroundTintList(ColorStateList.valueOf(redBg));
+        btnSignOut.setCornerRadius(dp(15));
+        btnSignOut.setOnClickListener(v -> {
+            dismiss.run();
+            toast("Signed out • Shift ended");
+            if (getActivity() instanceof MainActivity) {
+                LoginScreen.logout((MainActivity) getActivity());
+            }
+        });
+        sheet.addView(btnSignOut);
+
+        sheet.addView(createCloseSheetButton("Stay On Duty", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    // ---- Shared Liquid Glass Sheet Primitives ------------------------------------------------
+
+    private interface OnSheetOptionPicked {
+        void onPicked(String value);
+    }
+
+    private void showLiquidPickerSheet(String title, String[] options, @Nullable String current,
+                                       String tag, OnSheetOptionPicked callback) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 30);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int highlightBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(title);
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(18f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setPadding(0, 0, 0, dp(10));
+        sheet.addView(tvTitle);
+
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout listBox = new LinearLayout(requireContext());
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox);
+
+        for (String opt : options) {
+            boolean isCurrent = opt.equals(current);
+            MaterialButton item = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            item.setText(isCurrent ? opt + "  ✓" : opt);
+            item.setAllCaps(false);
+            item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            item.setTextSize(14f);
+            item.setTypeface(null, isCurrent ? Typeface.BOLD : Typeface.NORMAL);
+            item.setTextColor(isCurrent ? primary : textPrimary);
+            item.setBackgroundTintList(ColorStateList.valueOf(isCurrent ? highlightBg : Color.TRANSPARENT));
+            item.setCornerRadius(dp(12));
+            item.setInsetTop(0);
+            item.setInsetBottom(0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            lp.bottomMargin = dp(4);
+            item.setLayoutParams(lp);
+            item.setOnClickListener(v -> {
+                dismiss.run();
+                callback.onPicked(opt);
+            });
+            listBox.addView(item);
+        }
+
+        int maxListH = (int) (getResources().getDisplayMetrics().heightPixels * 0.46f);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, options.length > 6 ? maxListH : ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.addView(createCloseSheetButton("Cancel", dismiss));
+
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    private void showConfirmActionSheet(String title, String message, String confirmLabel,
+                                        int confirmColor, Runnable onConfirm) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_ops_confirm";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = createBaseOverlay(tag, 28);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText(title);
+        tvTitle.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        tvTitle.setTextSize(18.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvMsg = new TextView(requireContext());
+        tvMsg.setText(message);
+        tvMsg.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        tvMsg.setTextSize(13f);
+        tvMsg.setPadding(0, dp(6), 0, dp(16));
+        sheet.addView(tvMsg);
+
+        MaterialButton btnOk = new MaterialButton(requireContext());
+        btnOk.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        btnOk.setText(confirmLabel);
+        btnOk.setAllCaps(false);
+        btnOk.setTextColor(Color.WHITE);
+        btnOk.setTextSize(14.5f);
+        btnOk.setTypeface(null, Typeface.BOLD);
+        btnOk.setBackgroundTintList(ColorStateList.valueOf(confirmColor));
+        btnOk.setCornerRadius(dp(15));
+        btnOk.setOnClickListener(v -> {
+            dismiss.run();
+            onConfirm.run();
+        });
+        sheet.addView(btnOk);
+
+        sheet.addView(createCloseSheetButton("Cancel", dismiss));
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    private FrameLayout createBaseOverlay(String tag, int elevationDp) {
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(tag);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(elevationDp));
+        return overlay;
+    }
+
+    private View createScrim() {
+        View scrim = new View(requireContext());
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
+        scrim.setAlpha(0f);
+        return scrim;
+    }
+
+    private LinearLayout createBottomSheetCard() {
+        LinearLayout sheet = new LinearLayout(requireContext());
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(12), dp(36), dp(12), dp(22));
+        sheet.setLayoutParams(sheetParams);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        sheet.setPadding(dp(20), dp(12), dp(20), dp(18));
+        sheet.setClickable(true);
+        sheet.setTranslationY(dp(320));
+        sheet.setAlpha(0f);
+        return sheet;
+    }
+
+    private View createGrabHandle() {
+        View handle = new View(requireContext());
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.bottomMargin = dp(12);
+        handle.setLayoutParams(handleLp);
+        handle.setBackgroundColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        handle.setAlpha(0.35f);
+        return handle;
+    }
+
+    private MaterialButton createCloseSheetButton(String label, Runnable dismiss) {
+        MaterialButton btn = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        lp.topMargin = dp(8);
+        btn.setLayoutParams(lp);
+        btn.setText(label);
+        btn.setAllCaps(false);
+        btn.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary));
+        btn.setBackgroundTintList(ColorStateList.valueOf(resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant)));
+        btn.setCornerRadius(dp(14));
+        btn.setOnClickListener(v -> dismiss.run());
+        return btn;
+    }
+
+    private void animateReveal(View scrim, View sheet) {
+        scrim.animate().alpha(1f).setDuration(200).start();
+        sheet.animate().translationY(0f).alpha(1f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
+    }
+
+    private void animateDismiss(ViewGroup root, View overlay, View scrim, View sheet) {
+        scrim.animate().alpha(0f).setDuration(170).start();
+        sheet.animate().translationY(dp(280)).alpha(0f).setDuration(190)
+                .setInterpolator(new AccelerateInterpolator(1.6f))
+                .withEndAction(() -> root.removeView(overlay))
+                .start();
+    }
+
+    private MaterialButton createQrPickerChip(String label, int bgColor, int textColor) {
+        MaterialButton btn = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btn.setText(label + " ▾");
+        btn.setAllCaps(false);
+        btn.setTextSize(11.5f);
+        btn.setTypeface(null, Typeface.BOLD);
+        btn.setTextColor(textColor);
+        btn.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+        btn.setCornerRadius(dp(11));
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setSingleLine(true);
+        btn.setEllipsize(TextUtils.TruncateAt.END);
+        return btn;
+    }
+
+    private void shareQrSticker(@Nullable Bitmap sticker, String zone, String block, String floor) {
+        if (sticker == null || !isAdded()) return;
+        try {
+            Context ctx = requireContext();
+            File folder = new File(ctx.getCacheDir(), "qr_stickers");
+            if (!folder.exists() && !folder.mkdirs()) throw new IOException("Could not create QR folder");
+            String safeName = ("jiesync_qr_" + zone + "_" + block + "_" + floor)
+                    .replaceAll("[^a-zA-Z0-9_-]", "_").toLowerCase(Locale.ROOT) + ".png";
+            File outFile = new File(folder, safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                sticker.compress(Bitmap.CompressFormat.PNG, 100, fos);
+            }
+            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("image/png");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.putExtra(Intent.EXTRA_SUBJECT, "UM JieSync Restroom QR — " + zone + " " + block + " " + floor);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Share or Print Restroom QR Sticker"));
+        } catch (Exception e) {
+            toast("Could not export QR sticker: " + messageOf(e));
+        }
+    }
+
+    // ---- Staff Identity & Helpers ------------------------------------------------------------
+
+    private void loadStaffIdentity() {
+        if (getContext() != null) {
+            SharedPreferences prefs = requireContext().getSharedPreferences(LoginScreen.PREFS_NAME, Context.MODE_PRIVATE);
+            String cachedUid = prefs.getString(LoginScreen.KEY_UID, "");
+            String cachedName = prefs.getString(LoginScreen.KEY_FULL_NAME, "");
+            String cachedEmail = prefs.getString(LoginScreen.KEY_EMAIL, "");
+            String cachedRole = prefs.getString(LoginScreen.KEY_ROLE, LoginScreen.ROLE_STAFF);
+            if (!cachedUid.isEmpty()) staffUid = cachedUid;
+            if (!cachedName.isEmpty()) staffName = cachedName;
+            if (!cachedEmail.isEmpty()) staffEmail = cachedEmail;
+            if (!cachedRole.isEmpty()) staffRole = cachedRole;
+        }
+
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null) return;
+        staffUid = user.getUid();
+        if (!TextUtils.isEmpty(user.getEmail())) {
+            staffEmail = user.getEmail();
+            if ("Maintenance Staff".equals(staffName)) staffName = staffEmail;
+        }
+        FirebaseFirestore.getInstance().collection("users").document(staffUid).get()
+                .addOnSuccessListener(doc -> {
+                    if (doc == null || !doc.exists()) return;
+                    Object fn = doc.get("fullName");
+                    if (fn != null && !fn.toString().trim().isEmpty()) {
+                        staffName = fn.toString().trim();
+                    }
+                    Object rl = doc.get("role");
+                    if (rl != null && !rl.toString().trim().isEmpty()) {
+                        staffRole = rl.toString().trim().toUpperCase(Locale.ROOT);
+                    }
+                    if (isAdded()) updateRoleHeader();
+                });
+    }
+
+    private void provisionUserRole(String rawEmail, String targetRole,
+                                   MaterialButton btn1, MaterialButton btn2) {
+        String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase(Locale.ROOT);
+        if (email.isEmpty() || !email.endsWith("@um.edu.my")) {
+            toast("Enter a valid @um.edu.my email");
+            return;
+        }
+        btn1.setEnabled(false);
+        btn2.setEnabled(false);
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
+        db.collection("users")
+                .whereEqualTo("email", email)
+                .limit(1)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (!isAdded()) return;
+                    if (snapshot == null || snapshot.isEmpty()) {
+                        btn1.setEnabled(true);
+                        btn2.setEnabled(true);
+                        toast("No user account found for " + email);
+                        return;
+                    }
+                    DocumentSnapshot doc = snapshot.getDocuments().get(0);
+                    doc.getReference().update(LoginScreen.KEY_ROLE, targetRole)
+                            .addOnSuccessListener(unused -> {
+                                if (!isAdded()) return;
+                                btn1.setEnabled(true);
+                                btn2.setEnabled(true);
+                                toast("Updated " + email + " → " + targetRole);
+                            })
+                            .addOnFailureListener(err -> {
+                                if (!isAdded()) return;
+                                btn1.setEnabled(true);
+                                btn2.setEnabled(true);
+                                toast("Role update failed: " + messageOf(err));
+                            });
                 })
-                .show();
+                .addOnFailureListener(err -> {
+                    if (!isAdded()) return;
+                    btn1.setEnabled(true);
+                    btn2.setEnabled(true);
+                    toast("Lookup failed: " + messageOf(err));
+                });
+    }
+
+    private boolean isAdmin() {
+        return LoginScreen.ROLE_ADMIN.equalsIgnoreCase(staffRole);
+    }
+
+    private void updateRoleHeader() {
+        if (adapter != null) {
+            adapter.setCurrentStaff(staffUid, isAdmin());
+        }
+        if (tvOpsRoleBadge == null) return;
+        if (isAdmin()) {
+            tvOpsRoleBadge.setText("UM System Admin • " + staffName);
+        } else {
+            tvOpsRoleBadge.setText("JPPHB Maintenance • " + staffName);
+        }
     }
 
     private void addSampleTickets() {
         btnAddSamples.setEnabled(false);
-        // Samples are "reported by" you, so you can also test FR4.3 notifications on one phone.
         String reporter = staffUid.isEmpty() ? "demo-student" : staffUid;
         repository.addSampleTickets(reporter, new TicketRepository.Callback() {
             @Override
             public void onSuccess() {
                 if (btnAddSamples != null) btnAddSamples.setEnabled(true);
-                toast("Sample tickets added.");
+                toast("Sample tickets added");
             }
 
             @Override
@@ -535,12 +2474,28 @@ public class OperationsQueueScreen extends Fragment implements TicketAdapter.Lis
 
     private void toast(String message) {
         if (isAdded()) {
-            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+            GlassBanner.show(getActivity(), message);
         }
+    }
+
+    private static String formatTime(@Nullable Date date) {
+        if (date == null) return "–";
+        String clock = new SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(date);
+        return clock + " (" + TicketAdapter.formatDuration(System.currentTimeMillis() - date.getTime()) + " ago)";
     }
 
     private static String messageOf(Exception e) {
         String message = e.getLocalizedMessage();
         return message != null ? message : e.getClass().getSimpleName();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private int resolveThemeColor(int attr) {
+        TypedValue tv = new TypedValue();
+        requireContext().getTheme().resolveAttribute(attr, tv, true);
+        return tv.data;
     }
 }

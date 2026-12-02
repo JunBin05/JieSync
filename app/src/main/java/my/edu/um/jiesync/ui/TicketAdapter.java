@@ -45,6 +45,7 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
     private final Listener listener;
     private final Set<String> busyTicketIds = new HashSet<>();
     private String currentStaffUid = "";
+    private boolean isAdmin = false;
 
     public TicketAdapter(@NonNull Listener listener) {
         super(DIFF_CALLBACK);
@@ -52,7 +53,16 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
     }
 
     public void setCurrentStaffUid(@NonNull String uid) {
-        currentStaffUid = uid;
+        setCurrentStaff(uid, this.isAdmin);
+    }
+
+    public void setCurrentStaff(@NonNull String uid, boolean isAdmin) {
+        boolean changed = !uid.equals(this.currentStaffUid) || this.isAdmin != isAdmin;
+        this.currentStaffUid = uid;
+        this.isAdmin = isAdmin;
+        if (changed) {
+            notifyDataSetChanged();
+        }
     }
 
     /** Disables the action button while an update or upload for that ticket is running. */
@@ -110,6 +120,8 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
         private final TextView tvLocation;
         private final TextView tvIssue;
         private final TextView tvSeverity;
+        private final View upvotePill;
+        private final TextView tvUpvote;
         private final TextView tvInfo;
         private final MaterialButton btnPrimary;
         private final MaterialButton btnDetails;
@@ -125,6 +137,8 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
             tvLocation = itemView.findViewById(R.id.tv_ticket_location);
             tvIssue = itemView.findViewById(R.id.tv_ticket_issue);
             tvSeverity = itemView.findViewById(R.id.tv_severity_chip);
+            upvotePill = itemView.findViewById(R.id.card_upvote_pill);
+            tvUpvote = itemView.findViewById(R.id.tv_upvote_pill);
             tvInfo = itemView.findViewById(R.id.tv_ticket_info);
             btnPrimary = itemView.findViewById(R.id.btn_accept_dispatch);
             btnDetails = itemView.findViewById(R.id.btn_view_details);
@@ -153,6 +167,16 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
             tvLocation.setText(t.getLocationTitle());
             tvIssue.setText(t.getStallAndIssue());
             tvSeverity.setText(severityChipText(t));
+
+            int upvotes = t.getUpvoteCount();
+            if (upvotePill != null && tvUpvote != null) {
+                if (upvotes > 0) {
+                    upvotePill.setVisibility(View.VISIBLE);
+                    tvUpvote.setText("▲ +" + upvotes + (upvotes == 1 ? " resident" : " residents"));
+                } else {
+                    upvotePill.setVisibility(View.GONE);
+                }
+            }
 
             bindInfoLine(t);
             bindPrimaryButton(ctx, t);
@@ -230,10 +254,30 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
             }
 
             boolean busy = busyTicketIds.contains(t.getId());
-            btnPrimary.setText(busy ? "Updating…" : label);
-            btnPrimary.setEnabled(!busy);
-            btnPrimary.setAlpha(busy ? 0.6f : 1f);
-            btnPrimary.setBackgroundTintList(ColorStateList.valueOf(color(ctx, background)));
+            String assignedUid = t.getAssignedStaffUid();
+            boolean lockedByOther = (status == TicketStatus.DISPATCHED || status == TicketStatus.IN_REPAIR)
+                    && !TextUtils.isEmpty(assignedUid)
+                    && !assignedUid.equals(currentStaffUid)
+                    && !isAdmin;
+
+            if (lockedByOther) {
+                btnPrimary.setText("Assigned to " + shortName(t.getAssignedStaffName()));
+                btnPrimary.setEnabled(false);
+                btnPrimary.setAlpha(0.55f);
+                btnPrimary.setBackgroundTintList(ColorStateList.valueOf(color(ctx, R.color.slate_gray)));
+            } else {
+                btnPrimary.setText(busy ? "Updating…" : label);
+                btnPrimary.setEnabled(!busy);
+                btnPrimary.setAlpha(busy ? 0.6f : 1f);
+                btnPrimary.setBackgroundTintList(ColorStateList.valueOf(color(ctx, background)));
+            }
+        }
+
+        private String shortName(String name) {
+            if (TextUtils.isEmpty(name)) return "staff";
+            String trimmed = name.trim();
+            int space = trimmed.indexOf(' ');
+            return space > 0 ? trimmed.substring(0, space) : trimmed;
         }
 
         private String assigneeText(Ticket t) {

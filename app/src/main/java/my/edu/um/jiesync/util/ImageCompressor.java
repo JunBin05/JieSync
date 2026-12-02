@@ -6,8 +6,10 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
+import android.util.Base64;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -68,6 +70,43 @@ public final class ImageCompressor {
         output.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, bytes);
         output.recycle();
         return bytes.toByteArray();
+    }
+
+    /**
+     * Compact JPEG data URI (~25-45 KB) used automatically when Firebase Cloud Storage is not enabled
+     * on a Spark free-tier project, keeping Before/After photos working inside Firestore's 1 MB limit.
+     */
+    @NonNull
+    public static String toDataUriThumbnail(@NonNull byte[] jpegBytes) {
+        Bitmap src = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length);
+        if (src == null) return "";
+        int maxSide = 600;
+        float scale = Math.min(1f, (float) maxSide / Math.max(src.getWidth(), src.getHeight()));
+        Bitmap out = src;
+        if (scale < 1f) {
+            int nw = Math.max(1, Math.round(src.getWidth() * scale));
+            int nh = Math.max(1, Math.round(src.getHeight() * scale));
+            out = Bitmap.createScaledBitmap(src, nw, nh, true);
+            if (out != src) src.recycle();
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        out.compress(Bitmap.CompressFormat.JPEG, 62, baos);
+        out.recycle();
+        String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        return "data:image/jpeg;base64," + b64;
+    }
+
+    @Nullable
+    public static Bitmap decodeDataUri(@Nullable String dataUri) {
+        if (dataUri == null || !dataUri.startsWith("data:image/")) return null;
+        int comma = dataUri.indexOf(',');
+        if (comma < 0 || comma + 1 >= dataUri.length()) return null;
+        try {
+            byte[] decoded = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT);
+            return BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Largest power of two that keeps the decoded image at least {@code maxDimension} on its long side. */

@@ -1,25 +1,76 @@
 package my.edu.um.jiesync;
 
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import my.edu.um.jiesync.data.DataManager;
+import my.edu.um.jiesync.data.Ticket;
+import my.edu.um.jiesync.data.TicketStatus;
 import my.edu.um.jiesync.notifications.NotificationHelper;
 import my.edu.um.jiesync.ui.HeatmapScreen;
 import my.edu.um.jiesync.ui.LoginScreen;
 import my.edu.um.jiesync.ui.OperationsQueueScreen;
 import my.edu.um.jiesync.ui.ProfileLeaderboardScreen;
 import my.edu.um.jiesync.ui.ReportIncidentScreen;
+import my.edu.um.jiesync.ui.ReportTrackerSheet;
+import my.edu.um.jiesync.ui.VerifyFixScreen;
 
 public class MainActivity extends AppCompatActivity {
 
     private BottomNavigationView bottomNav;
     private View dockContainer;
     private boolean suppressNavSelection = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private String pendingDeepLinkTicketId;
+    private DataManager.OnDataChangeListener deepLinkDataListener;
+    private Runnable deepLinkTimeoutRunnable;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        Configuration orig = newBase.getResources().getConfiguration();
+        Configuration config = new Configuration(orig);
+        boolean modified = false;
+
+        // Keep text readable while preventing extreme OS fontScale (>1.30x) from clipping pills/buttons
+        if (config.fontScale > 1.30f) {
+            config.fontScale = 1.30f;
+            modified = true;
+        } else if (config.fontScale < 0.85f) {
+            config.fontScale = 0.85f;
+            modified = true;
+        }
+
+        // Normalize phones with large Display Size (< 360dp logical width) to a clean 360dp baseline
+        if (config.screenWidthDp > 0 && config.screenWidthDp < 360 && config.densityDpi > 0) {
+            int scaledDpi = Math.round(config.densityDpi * (config.screenWidthDp / 360f));
+            if (scaledDpi >= 160 && scaledDpi < config.densityDpi) {
+                config.densityDpi = scaledDpi;
+                modified = true;
+            }
+        }
+
+        super.attachBaseContext(modified ? newBase.createConfigurationContext(config) : newBase);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -28,15 +79,74 @@ public class MainActivity extends AppCompatActivity {
 
         bottomNav = findViewById(R.id.bottom_navigation);
         dockContainer = findViewById(R.id.dock_container);
+        View rootMain = findViewById(R.id.root_main);
+        View fragmentContainer = findViewById(R.id.fragment_container);
+
+        // Dynamic WindowInsets so every phone (notch/cutout, 3-button nav, gesture bar, keyboard) fits cleanly
+        if (rootMain != null && fragmentContainer != null) {
+            final int baseDockBottom = Math.round(14 * getResources().getDisplayMetrics().density);
+            ViewCompat.setOnApplyWindowInsetsListener(rootMain, (v, windowInsets) -> {
+                Insets sysBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                int bottomPad = Math.max(sysBars.bottom, ime.bottom);
+                fragmentContainer.setPadding(sysBars.left, sysBars.top, sysBars.right, ime.bottom);
+                if (dockContainer != null) {
+                    ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) dockContainer.getLayoutParams();
+                    if (lp != null) {
+                        lp.bottomMargin = baseDockBottom + sysBars.bottom;
+                        dockContainer.setLayoutParams(lp);
+                    }
+                }
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(rootMain);
+        }
+
+        // System Back: (1) dismiss open overlay, (2) pop back stack, (3) return to Heatmap from secondary tabs, (4) exit cleanly
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (dismissTopOverlayIfAny()) {
+                    return;
+                }
+                if (getSupportFragmentManager().getBackStackEntryCount() > 0) {
+                    getSupportFragmentManager().popBackStack();
+                    return;
+                }
+                Fragment current = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+                if (current instanceof ReportIncidentScreen || current instanceof ProfileLeaderboardScreen) {
+                    switchTopLevelTab(new HeatmapScreen());
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
 
         getSupportFragmentManager().addOnBackStackChangedListener(this::syncChromeWithCurrentFragment);
 
         // FR4.3: ask once for notification permission (Android 13+) so ticket updates can be shown
         NotificationHelper.requestPermissionIfNeeded(this);
 
-        // Start at Screen 01 (Login)
         if (savedInstanceState == null) {
-            loadFragment(new LoginScreen(), false);
+            extractDeepLinkTicketId(getIntent());
+            FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+            SharedPreferences prefs = getSharedPreferences(LoginScreen.PREFS_NAME, Context.MODE_PRIVATE);
+            String cachedRole = prefs.getString(LoginScreen.KEY_ROLE, "");
+            String cachedUid = prefs.getString(LoginScreen.KEY_UID, "");
+            boolean hasCachedSession = currentUser != null
+                    && !cachedRole.isEmpty()
+                    && (cachedUid.isEmpty() || cachedUid.equals(currentUser.getUid()));
+
+            if (hasCachedSession) {
+                DataManager.getInstance().ensureListening(this);
+                boolean isOps = LoginScreen.ROLE_STAFF.equalsIgnoreCase(cachedRole)
+                        || LoginScreen.ROLE_ADMIN.equalsIgnoreCase(cachedRole);
+                loadFragment(isOps ? new OperationsQueueScreen() : new HeatmapScreen(), false);
+            } else {
+                loadFragment(new LoginScreen(), false);
+            }
         }
 
         if (bottomNav != null) {
@@ -47,22 +157,119 @@ public class MainActivity extends AppCompatActivity {
                 int itemId = item.getItemId();
                 if (itemId == R.id.nav_heatmap) {
                     if (!(current instanceof HeatmapScreen)) {
-                        loadFragment(new HeatmapScreen(), true);
+                        switchTopLevelTab(new HeatmapScreen());
                     }
                     return true;
                 } else if (itemId == R.id.nav_report) {
                     if (!(current instanceof ReportIncidentScreen)) {
-                        loadFragment(new ReportIncidentScreen(), true);
+                        switchTopLevelTab(new ReportIncidentScreen());
                     }
                     return true;
                 } else if (itemId == R.id.nav_profile) {
                     if (!(current instanceof ProfileLeaderboardScreen)) {
-                        loadFragment(new ProfileLeaderboardScreen(), true);
+                        switchTopLevelTab(new ProfileLeaderboardScreen());
                     }
                     return true;
                 }
                 return false;
             });
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        extractDeepLinkTicketId(intent);
+        consumePendingDeepLinkIfReady();
+    }
+
+    @Override
+    protected void onDestroy() {
+        detachDeepLinkListener();
+        mainHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private void switchTopLevelTab(Fragment tabFragment) {
+        getSupportFragmentManager().popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
+        loadFragment(tabFragment, false);
+    }
+
+    private void extractDeepLinkTicketId(@Nullable Intent intent) {
+        if (intent == null) return;
+        String ticketId = intent.getStringExtra(NotificationHelper.EXTRA_TICKET_ID);
+        if (ticketId != null && !ticketId.trim().isEmpty()) {
+            pendingDeepLinkTicketId = ticketId.trim();
+        }
+    }
+
+    private void consumePendingDeepLinkIfReady() {
+        if (pendingDeepLinkTicketId == null || pendingDeepLinkTicketId.isEmpty()) return;
+        String role = LoginScreen.getCurrentUserRole(this);
+        if (!LoginScreen.ROLE_STUDENT.equalsIgnoreCase(role)) {
+            pendingDeepLinkTicketId = null;
+            return;
+        }
+        Fragment current = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+        if (current instanceof LoginScreen) {
+            return;
+        }
+        if (!(current instanceof HeatmapScreen)) {
+            switchTopLevelTab(new HeatmapScreen());
+            return;
+        }
+        final String targetId = pendingDeepLinkTicketId;
+        Ticket ticket = DataManager.getInstance().findTicketById(targetId);
+        if (ticket != null) {
+            pendingDeepLinkTicketId = null;
+            detachDeepLinkListener();
+            openDeepLinkTicket(current, targetId, ticket);
+        } else {
+            attachDeepLinkListener(targetId);
+        }
+    }
+
+    private void attachDeepLinkListener(String targetId) {
+        if (deepLinkDataListener != null) return;
+        deepLinkDataListener = () -> {
+            Ticket found = DataManager.getInstance().findTicketById(targetId);
+            if (found != null) {
+                pendingDeepLinkTicketId = null;
+                detachDeepLinkListener();
+                Fragment current = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+                openDeepLinkTicket(current, targetId, found);
+            }
+        };
+        DataManager.getInstance().addListener(deepLinkDataListener);
+        deepLinkTimeoutRunnable = () -> {
+            if (targetId.equals(pendingDeepLinkTicketId)) {
+                pendingDeepLinkTicketId = null;
+                detachDeepLinkListener();
+                Fragment current = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+                openDeepLinkTicket(current, targetId, DataManager.getInstance().findTicketById(targetId));
+            }
+        };
+        mainHandler.postDelayed(deepLinkTimeoutRunnable, 2500L);
+    }
+
+    private void detachDeepLinkListener() {
+        if (deepLinkDataListener != null) {
+            DataManager.getInstance().removeListener(deepLinkDataListener);
+            deepLinkDataListener = null;
+        }
+        if (deepLinkTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(deepLinkTimeoutRunnable);
+            deepLinkTimeoutRunnable = null;
+        }
+    }
+
+    private void openDeepLinkTicket(@Nullable Fragment current, String ticketId, @Nullable Ticket ticket) {
+        if (isFinishing() || isDestroyed()) return;
+        if (ticket != null && ticket.getStatus() == TicketStatus.PENDING_VERIFICATION) {
+            loadFragment(VerifyFixScreen.newInstance(ticketId), true);
+        } else if (current != null && current.isAdded()) {
+            ReportTrackerSheet.show(current, ticketId);
         }
     }
 
@@ -84,6 +291,9 @@ public class MainActivity extends AppCompatActivity {
         }
         transaction.commit();
         updateChromeForFragment(fragment);
+        if (pendingDeepLinkTicketId != null && fragment instanceof HeatmapScreen) {
+            mainHandler.post(this::consumePendingDeepLinkIfReady);
+        }
     }
 
     private void syncChromeWithCurrentFragment() {
@@ -91,8 +301,47 @@ public class MainActivity extends AppCompatActivity {
         updateChromeForFragment(current);
     }
 
+    private boolean dismissTopOverlayIfAny() {
+        ViewGroup contentRoot = findViewById(android.R.id.content);
+        if (contentRoot == null) return false;
+        String[] overlayTags = {
+                "jiesync_photo_viewer",
+                "jiesync_my_reports_sheet",
+                "jiesync_ops_resolved_sheet",
+                "jiesync_ops_option_picker",
+                "jiesync_ops_confirm",
+                "jiesync_ops_proof",
+                "jiesync_ops_sort",
+                "jiesync_ops_detail",
+                "jiesync_ops_zone_sheet",
+                "jiesync_ops_shift_sheet",
+                "jiesync_admin_qr_sheet",
+                "jiesync_facility_sheet",
+                "jiesync_verify_picker",
+                "jiesync_location_picker",
+                "jiesync_login_picker",
+                "jiesync_badge_detail",
+                "jiesync_xp_sheet",
+                "jiesync_reports_sheet",
+                "jiesync_milestones_sheet",
+                "jiesync_fullscreen_map"
+        };
+        for (String tag : overlayTags) {
+            View v = contentRoot.findViewWithTag(tag);
+            if (v != null) {
+                contentRoot.removeView(v);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void updateChromeForFragment(Fragment fragment) {
-        boolean showStudentDock = !(fragment instanceof LoginScreen) && !(fragment instanceof OperationsQueueScreen);
+        String role = LoginScreen.getCurrentUserRole(this);
+        boolean isResidentRole = LoginScreen.ROLE_STUDENT.equalsIgnoreCase(role);
+        boolean showStudentDock = isResidentRole
+                && !(fragment instanceof LoginScreen)
+                && !(fragment instanceof OperationsQueueScreen);
         setDockVisible(showStudentDock);
 
         if (bottomNav != null && showStudentDock) {

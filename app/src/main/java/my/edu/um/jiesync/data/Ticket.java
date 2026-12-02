@@ -1,6 +1,8 @@
 package my.edu.um.jiesync.data;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -28,6 +30,17 @@ public class Ticket {
     public static final String FIELD_ISSUE_TYPE = "issueType";      // e.g. "CLOGGED_SINK" or "Clogged Sink"
     public static final String FIELD_DESCRIPTION = "description";   // optional student comment
     public static final String FIELD_PHOTO_URL = "photoUrl";        // reporter's photo (Cloud Storage URL)
+    public static final String FIELD_PHOTO_URLS = "photoUrls";      // up to 3 reporter photos
+    public static final String FIELD_UPVOTE_COUNT = "upvoteCount";  // duplicate/community upvotes
+    public static final String FIELD_UPVOTER_UIDS = "upvoterUids";  // UIDs that upvoted
+    public static final String FIELD_VERIFIER_UIDS = "verifierUids"; // UIDs that verified fix
+    public static final String FIELD_REQUIRED_CONFIRMATIONS = "requiredConfirmations";
+    public static final String FIELD_CONTRACTOR_NOTE = "contractorNote";
+    public static final String FIELD_RESOLUTION_TYPE = "resolutionType";
+
+    public static final String RESOLUTION_VERIFIED_FIX = "VERIFIED_FIX";
+    public static final String RESOLUTION_DISMISSED_INVALID = "DISMISSED_INVALID";
+    public static final String RESOLUTION_AUTO_VERIFIED_TTL = "AUTO_VERIFIED_TTL";
     public static final String FIELD_SEVERITY = "severity";         // CRITICAL | HIGH | MEDIUM | LOW  (FR3.2)
     public static final String FIELD_SEVERITY_SCORE = "severityScore"; // 1-5                      (FR3.2)
     public static final String FIELD_URGENT_DISPATCH = "urgentDispatch"; // active water leak     (FR3.3)
@@ -53,6 +66,13 @@ public class Ticket {
     private String issueType;
     private String description;
     private String photoUrl;
+    private List<String> photoUrls = new ArrayList<>();
+    private int upvoteCount = 0;
+    private List<String> upvoterUids = new ArrayList<>();
+    private List<String> verifierUids = new ArrayList<>();
+    private int requiredConfirmations = 2;
+    private String contractorNote;
+    private String resolutionType;
     private Severity severity = Severity.MEDIUM;
     private int severityScore;
     private boolean urgentDispatch;
@@ -81,6 +101,13 @@ public class Ticket {
                 .setIssueType(issueType)
                 .setDescription(description)
                 .setPhotoUrl(photoUrl)
+                .setPhotoUrls(photoUrls)
+                .setUpvoteCount(upvoteCount)
+                .setUpvoterUids(upvoterUids)
+                .setVerifierUids(verifierUids)
+                .setRequiredConfirmations(requiredConfirmations)
+                .setContractorNote(contractorNote)
+                .setResolutionType(resolutionType)
                 .setSeverity(severity)
                 .setSeverityScore(severityScore)
                 .setUrgentDispatch(urgentDispatch)
@@ -113,16 +140,30 @@ public class Ticket {
         return sb.length() > 0 ? sb.toString() : "Unknown location";
     }
 
-    /** e.g. "Stall 2 • Toilet Bowl Overflow". */
+    /** e.g. "Stall 2 • Toilet Bowl Overflow" or "Male Cubicle 2 • Toilet Bowl Overflow". */
     public String getStallAndIssue() {
         String issue = getIssueLabel();
-        return isBlank(stallId) ? issue : "Stall " + stallId.trim() + " • " + issue;
+        String label = formatStallLabel(stallId);
+        return label.isEmpty() ? issue : label + " • " + issue;
     }
 
-    /** e.g. "KK10 • Block B (Ground Floor) • Stall 2". */
+    /** e.g. "KK10 • Block B (Ground Floor) • Stall 2" or "... • Male Cubicle 2". */
     public String getFullLocation() {
         String title = getLocationTitle();
-        return isBlank(stallId) ? title : title + " • Stall " + stallId.trim();
+        String label = formatStallLabel(stallId);
+        return label.isEmpty() ? title : title + " • " + label;
+    }
+
+    /** Bare numbers like "2" become "Cubicle 2"; descriptive labels like "Male Cubicle 2" stay clean. */
+    public static String formatStallLabel(String stallId) {
+        if (isBlank(stallId)) {
+            return "";
+        }
+        String trimmed = stallId.trim();
+        if (trimmed.matches("\\d+")) {
+            return "Cubicle " + trimmed;
+        }
+        return trimmed;
     }
 
     /** "CLOGGED_SINK" -> "Clogged Sink"; free text is kept as typed. */
@@ -210,7 +251,56 @@ public class Ticket {
     public Ticket setDescription(String description) { this.description = description; return this; }
 
     public String getPhotoUrl() { return photoUrl; }
-    public Ticket setPhotoUrl(String photoUrl) { this.photoUrl = photoUrl; return this; }
+    public Ticket setPhotoUrl(String photoUrl) {
+        this.photoUrl = photoUrl;
+        if (!isBlank(photoUrl) && this.photoUrls.isEmpty()) {
+            this.photoUrls.add(photoUrl.trim());
+        }
+        return this;
+    }
+
+    public List<String> getPhotoUrls() { return new ArrayList<>(photoUrls); }
+    public Ticket setPhotoUrls(List<String> photoUrls) {
+        this.photoUrls = new ArrayList<>();
+        if (photoUrls != null) {
+            for (String url : photoUrls) {
+                if (!isBlank(url) && this.photoUrls.size() < 3) {
+                    this.photoUrls.add(url.trim());
+                }
+            }
+        }
+        if (!this.photoUrls.isEmpty()) {
+            this.photoUrl = this.photoUrls.get(0);
+        }
+        return this;
+    }
+
+    public int getUpvoteCount() { return upvoteCount; }
+    public Ticket setUpvoteCount(int upvoteCount) { this.upvoteCount = Math.max(0, upvoteCount); return this; }
+
+    public List<String> getUpvoterUids() { return new ArrayList<>(upvoterUids); }
+    public Ticket setUpvoterUids(List<String> upvoterUids) {
+        this.upvoterUids = upvoterUids != null ? new ArrayList<>(upvoterUids) : new ArrayList<>();
+        return this;
+    }
+
+    public List<String> getVerifierUids() { return new ArrayList<>(verifierUids); }
+    public Ticket setVerifierUids(List<String> verifierUids) {
+        this.verifierUids = verifierUids != null ? new ArrayList<>(verifierUids) : new ArrayList<>();
+        return this;
+    }
+
+    public int getRequiredConfirmations() { return requiredConfirmations; }
+    public Ticket setRequiredConfirmations(int requiredConfirmations) {
+        this.requiredConfirmations = Math.max(1, requiredConfirmations);
+        return this;
+    }
+
+    public String getContractorNote() { return contractorNote; }
+    public Ticket setContractorNote(String contractorNote) { this.contractorNote = contractorNote; return this; }
+
+    public String getResolutionType() { return resolutionType; }
+    public Ticket setResolutionType(String resolutionType) { this.resolutionType = resolutionType; return this; }
 
     public Severity getSeverity() { return severity; }
     public Ticket setSeverity(Severity severity) { this.severity = severity != null ? severity : Severity.MEDIUM; return this; }
@@ -257,6 +347,8 @@ public class Ticket {
         Ticket t = (Ticket) o;
         return severityScore == t.severityScore
                 && urgentDispatch == t.urgentDispatch
+                && upvoteCount == t.upvoteCount
+                && requiredConfirmations == t.requiredConfirmations
                 && id.equals(t.id)
                 && Objects.equals(reporterUid, t.reporterUid)
                 && Objects.equals(zone, t.zone)
@@ -266,6 +358,11 @@ public class Ticket {
                 && Objects.equals(issueType, t.issueType)
                 && Objects.equals(description, t.description)
                 && Objects.equals(photoUrl, t.photoUrl)
+                && Objects.equals(photoUrls, t.photoUrls)
+                && Objects.equals(upvoterUids, t.upvoterUids)
+                && Objects.equals(verifierUids, t.verifierUids)
+                && Objects.equals(contractorNote, t.contractorNote)
+                && Objects.equals(resolutionType, t.resolutionType)
                 && severity == t.severity
                 && status == t.status
                 && Objects.equals(assignedStaffUid, t.assignedStaffUid)
@@ -280,6 +377,8 @@ public class Ticket {
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, status, severity, severityScore, urgentDispatch, assignedStaffUid, proofPhotoUrl);
+        return Objects.hash(id, status, severity, severityScore, urgentDispatch,
+                assignedStaffUid, proofPhotoUrl, upvoteCount, requiredConfirmations,
+                photoUrls, upvoterUids, verifierUids, contractorNote, resolutionType);
     }
 }

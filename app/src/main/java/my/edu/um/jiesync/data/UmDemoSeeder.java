@@ -12,6 +12,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 
+import my.edu.um.jiesync.BuildConfig;
 import my.edu.um.jiesync.ui.LoginScreen;
 
 /**
@@ -27,7 +28,7 @@ public final class UmDemoSeeder {
     private UmDemoSeeder() {}
 
     public static void seedIfNeeded(FirebaseFirestore db) {
-        if (checkedThisSession || db == null) return;
+        if (!BuildConfig.DEBUG || checkedThisSession || db == null) return;
         checkedThisSession = true;
 
         db.collection("users").document(SENTINEL_USER_ID).get()
@@ -70,7 +71,7 @@ public final class UmDemoSeeder {
         // ---- 2. Realistic UM Campus Tickets (covers all 5 statuses for Heatmap, Verify Fix & Ops Queue) ----
         putDemoTicket(batch, db, "demo_ticket_01", "demo_um_sarah",
                 "KK10", "B", "G", "2", "Toilet Overflow",
-                "Flush valve jammed causing continuous overflow in Stall 2.",
+                "Flush valve jammed causing continuous overflow in Cubicle 2.",
                 "CRITICAL", 5, true, "PENDING_VERIFICATION", 180.0,
                 "JPPHB Plumbing Team A", now - 3 * 3600000L, now - 15 * 60000L);
 

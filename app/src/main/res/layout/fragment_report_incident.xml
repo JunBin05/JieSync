@@ -12,9 +12,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="20dp"
-        android:paddingBottom="108dp">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="116dp">
 
         <!-- Header -->
         <TextView
@@ -32,7 +32,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Select stall, snap photo, and submit in 3 taps"
+            android:text="Select cubicle, snap photo, and submit in 3 taps"
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="13sp" />
 
@@ -120,16 +120,20 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <RelativeLayout
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <TextView
                         android:id="@+id/tv_location_source"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_alignParentStart="true"
-                        android:layout_centerVertical="true"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="2"
                         android:text="Step 1 • Restroom Location (Required)"
                         android:textColor="?attr/colorPrimary"
                         android:textSize="11sp"
@@ -141,8 +145,6 @@
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="34dp"
-                        android:layout_alignParentEnd="true"
-                        android:layout_centerVertical="true"
                         android:backgroundTint="@color/pill_blue_bg"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
@@ -159,7 +161,7 @@
                         app:iconPadding="6dp"
                         app:iconSize="15dp"
                         app:iconTint="?attr/colorPrimary" />
-                </RelativeLayout>
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tv_facility_name"
@@ -176,7 +178,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Scan a door QR code or pick Building, Block, Floor &amp; Stall"
+                    android:text="Scan a door QR code or pick Building, Block, Floor &amp; Cubicle"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp" />
 
@@ -254,13 +256,67 @@
                             android:insetBottom="0dp"
                             android:minWidth="0dp"
                             android:paddingHorizontal="12dp"
-                            android:text="Stall ▾"
+                            android:text="Cubicle ▾"
                             android:textAllCaps="false"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="12sp"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
                 </HorizontalScrollView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Duplicate Cubicle Guard Card (shown when an open ticket exists for the selected stall) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_duplicate_guard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/pill_amber_bg"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="2dp"
+            app:strokeColor="@color/pill_amber_text"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Open Ticket Already Exists"
+                    android:textColor="@color/pill_amber_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_duplicate_ticket_info"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="JS-000000 • Issue already reported"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_upvote_duplicate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:minHeight="40dp"
+                    android:backgroundTint="@color/pill_amber_text"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Upvote Active Ticket (+3 XP)"
+                    android:textAllCaps="false"
+                    android:textColor="@color/pure_white"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="12dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -277,7 +333,8 @@
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_photo_viewport"
             android:layout_width="match_parent"
-            android:layout_height="182dp"
+            android:layout_height="wrap_content"
+            android:minHeight="196dp"
             android:layout_marginTop="10dp"
             app:cardBackgroundColor="@color/glass_card_fill"
             app:cardCornerRadius="22dp"
@@ -287,28 +344,32 @@
 
             <RelativeLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent">
+                android:layout_height="wrap_content"
+                android:minHeight="196dp">
 
                 <ImageView
                     android:id="@+id/iv_incident_photo"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="196dp"
                     android:contentDescription="Incident Photo Preview"
                     android:scaleType="centerCrop" />
 
                 <LinearLayout
                     android:id="@+id/container_camera_prompt"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_centerInParent="true"
                     android:gravity="center_horizontal"
-                    android:orientation="vertical">
+                    android:orientation="vertical"
+                    android:paddingHorizontal="18dp"
+                    android:paddingTop="18dp"
+                    android:paddingBottom="48dp">
 
                     <com.google.android.material.card.MaterialCardView
-                        android:layout_width="54dp"
-                        android:layout_height="54dp"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
                         app:cardBackgroundColor="@color/pill_blue_bg"
-                        app:cardCornerRadius="27dp"
+                        app:cardCornerRadius="25dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
@@ -316,7 +377,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:contentDescription="Camera"
-                            android:padding="14dp"
+                            android:padding="13dp"
                             android:src="@drawable/ic_camera"
                             app:tint="?attr/colorPrimary" />
                     </com.google.android.material.card.MaterialCardView>
@@ -325,6 +386,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
+                        android:gravity="center"
                         android:text="Tap to capture restroom photo"
                         android:textColor="?android:attr/textColorPrimary"
                         android:textSize="14sp"
@@ -333,10 +395,37 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="3dp"
+                        android:gravity="center"
                         android:text="Gemini AI auto-detects fault, severity &amp; notes"
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Translucent Analyzing Scrim Overlay on Photo Viewport -->
+                <LinearLayout
+                    android:id="@+id/overlay_photo_analyzing"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#88060B16"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <ProgressBar
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:indeterminate="true"
+                        android:indeterminateTint="@color/pure_white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Gemini AI inspecting photo..."
+                        android:textColor="@color/pure_white"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- Floating Liquid Glass AI Status Pill -->
@@ -393,6 +482,50 @@
             </RelativeLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Quick Secondary Photo Sources (Gallery + Debug Sample) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="start|center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_pick_gallery"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="@color/pill_blue_bg"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="14dp"
+                android:text="Gallery"
+                android:textAllCaps="false"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:cornerRadius="17dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_sample_photo"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:backgroundTint="@color/glass_track_fill"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="14dp"
+                android:text="Sample Photo"
+                android:textAllCaps="false"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="12sp"
+                android:visibility="gone"
+                app:cornerRadius="17dp" />
+        </LinearLayout>
+
         <!-- Multi-Photo Thumbnail Strip (FR2.2 — revealed after 1st photo, up to 3 photos) -->
         <HorizontalScrollView
             android:id="@+id/scroll_photo_strip"
@@ -411,7 +544,7 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
-        <!-- Pre-Capture Helper Note (hides once AI triage completes) -->
+        <!-- Pre-Capture Helper Note (hides once AI triage starts) -->
         <TextView
             android:id="@+id/tv_pre_capture_hint"
             android:layout_width="match_parent"
@@ -422,7 +555,114 @@
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
 
-        <!-- AI TRIAGE OUTPUT SECTION (Revealed smoothly after photo capture) -->
+        <!-- AI ANALYZING LOADING CARD (Shown ONLY while Gemini Vision is running) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_ai_loading"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/glass_card_fill"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="3dp"
+            app:strokeColor="?attr/colorPrimary"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ProgressBar
+                    android:id="@+id/progress_ai_triage"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:indeterminate="true" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_ai_loading_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Gemini AI is analyzing your photo..."
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Detecting issue type, water-waste severity, SLA &amp; contractor note"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Non-Facility Photo Rejection Card (Module 3 Guardrail) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_ai_rejection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/pill_red_bg"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="2dp"
+            app:strokeColor="@color/pill_red_text"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Not a Restroom or Water Facility Photo"
+                    android:textColor="@color/pill_red_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_ai_rejection_reason"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Please retake a clear photo of the restroom or water dispenser issue."
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="12.5sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_retake_rejected"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="10dp"
+                    android:backgroundTint="@color/pill_red_text"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingHorizontal="16dp"
+                    android:text="Retake Photo"
+                    android:textAllCaps="false"
+                    android:textColor="@color/pure_white"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="19dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- AI TRIAGE OUTPUT SECTION (Revealed ONLY AFTER AI analysis finishes) -->
         <LinearLayout
             android:id="@+id/section_ai_triage"
             android:layout_width="match_parent"
@@ -448,15 +688,17 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <RelativeLayout
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
                             android:text="AI-Verified Severity"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="12sp"
@@ -466,8 +708,6 @@
                             android:id="@+id/pill_ai_severity_bg"
                             android:layout_width="wrap_content"
                             android:layout_height="26dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
                             app:cardBackgroundColor="@color/pill_red_bg"
                             app:cardCornerRadius="13dp"
                             app:cardElevation="0dp"
@@ -479,12 +719,12 @@
                                 android:layout_height="match_parent"
                                 android:gravity="center"
                                 android:paddingHorizontal="10dp"
-                                android:text="Critical • 5/5"
+                                android:text="—"
                                 android:textColor="@color/pill_red_text"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
                         </com.google.android.material.card.MaterialCardView>
-                    </RelativeLayout>
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/tv_ai_sla_text"
@@ -508,15 +748,18 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Detected Issue Tag (AI Pre-Selected; User Can Adjust If Misclassified) -->
-            <RelativeLayout
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp">
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentStart="true"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
                     android:text="Detected Issue Tag"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="14sp"
@@ -525,11 +768,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentEnd="true"
-                    android:text="Tap to adjust if needed"
+                    android:text="Tap to adjust"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="11sp" />
-            </RelativeLayout>
+            </LinearLayout>
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
@@ -648,17 +890,19 @@
             </com.google.android.material.textfield.TextInputLayout>
 
             <!-- AI-Drafted Editable Notes + Optional Voice Note (FR2.2) -->
-            <RelativeLayout
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp">
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentStart="true"
-                    android:layout_centerVertical="true"
-                    android:text="AI-Suggested Note (Optional)"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="AI-Suggested Note"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -668,8 +912,6 @@
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="32dp"
-                    android:layout_alignParentEnd="true"
-                    android:layout_centerVertical="true"
                     android:backgroundTint="@color/glass_track_fill"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -686,7 +928,7 @@
                     app:iconPadding="4dp"
                     app:iconSize="14dp"
                     app:iconTint="?attr/colorPrimary" />
-            </RelativeLayout>
+            </LinearLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/til_incident_notes"
@@ -720,16 +962,22 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_submit_report"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:layout_marginTop="22dp"
+            android:layout_height="wrap_content"
+            android:minHeight="54dp"
+            android:layout_marginTop="20dp"
             android:backgroundTint="@color/emerald_green"
             android:insetTop="0dp"
             android:insetBottom="0dp"
+            android:maxLines="1"
+            android:paddingVertical="12dp"
             android:text="Submit Incident (+10 XP)"
             android:textAllCaps="false"
             android:textColor="@color/pure_white"
             android:textSize="15sp"
             android:textStyle="bold"
+            app:autoSizeMaxTextSize="15sp"
+            app:autoSizeMinTextSize="11sp"
+            app:autoSizeTextType="uniform"
             app:cornerRadius="16dp"
             app:elevation="3dp" />
 

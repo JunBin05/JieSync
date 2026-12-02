@@ -1,40 +1,43 @@
 package my.edu.um.jiesync.ui;
 
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.text.format.DateUtils;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+
 import java.util.Date;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
 import my.edu.um.jiesync.data.DataManager;
 import my.edu.um.jiesync.data.Ticket;
+import my.edu.um.jiesync.util.RemoteImageLoader;
 
 public class VerifyFixScreen extends Fragment implements DataManager.OnDataChangeListener {
 
     private static final String ARG_TICKET_ID = "ticket_id";
+    private static final String PHOTO_VIEWER_TAG = "jiesync_photo_viewer";
 
-    private final ExecutorService imageExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private String requestedTicketId;
@@ -45,7 +48,10 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
     private TextView tvRepairTimestamp;
     private TextView tvVerifyLocation;
     private TextView tvVerifyFaultType;
+    private TextView tvContractorNote;
     private TextView tvConsensusRatio;
+    private TextView tvConsensusHint;
+    private ProgressBar progressConsensus;
     private ImageView ivBeforePhoto;
     private ImageView ivAfterPhoto;
     private Button btnConfirm;
@@ -74,7 +80,10 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
         tvRepairTimestamp = view.findViewById(R.id.tv_repair_timestamp);
         tvVerifyLocation = view.findViewById(R.id.tv_verify_location);
         tvVerifyFaultType = view.findViewById(R.id.tv_verify_fault_type);
+        tvContractorNote = view.findViewById(R.id.tv_contractor_note);
         tvConsensusRatio = view.findViewById(R.id.tv_consensus_ratio);
+        tvConsensusHint = view.findViewById(R.id.tv_consensus_hint);
+        progressConsensus = view.findViewById(R.id.progress_consensus);
         ivBeforePhoto = view.findViewById(R.id.iv_before_photo);
         ivAfterPhoto = view.findViewById(R.id.iv_after_photo);
         btnConfirm = view.findViewById(R.id.btn_confirm_fixed);
@@ -91,6 +100,19 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
         }
         if (btnStillBroken != null) {
             btnStillBroken.setOnClickListener(v -> submitVerification(false));
+        }
+
+        if (ivBeforePhoto != null) {
+            ivBeforePhoto.setOnClickListener(v -> {
+                String url = activeTicket != null ? activeTicket.getPhotoUrl() : null;
+                showPhotoViewer(url, R.drawable.bg_before_leak_art, "Before Repair");
+            });
+        }
+        if (ivAfterPhoto != null) {
+            ivAfterPhoto.setOnClickListener(v -> {
+                String url = activeTicket != null ? activeTicket.getProofPhotoUrl() : null;
+                showPhotoViewer(url, R.drawable.bg_after_fixed_art, "After Fix");
+            });
         }
 
         DataManager.getInstance().ensureListening(requireContext());
@@ -110,12 +132,6 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
     public void onStop() {
         super.onStop();
         DataManager.getInstance().removeListener(this);
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        imageExecutor.shutdownNow();
     }
 
     @Override
@@ -142,14 +158,18 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
             if (tvVerifyLocation != null) tvVerifyLocation.setText("All Repairs Verified!");
             if (tvVerifyFaultType != null) tvVerifyFaultType.setText("No pending JPPHB repairs need community confirmation right now.");
             if (tvRepairTimestamp != null) tvRepairTimestamp.setText("Up to date");
+            if (tvContractorNote != null) tvContractorNote.setVisibility(View.GONE);
             if (tvConsensusRatio != null) tvConsensusRatio.setText("0 Pending");
+            if (tvConsensusHint != null) tvConsensusHint.setText("All campus repairs have been verified.");
+            if (progressConsensus != null) {
+                progressConsensus.setMax(1);
+                progressConsensus.setProgress(1);
+            }
             if (ivBeforePhoto != null) ivBeforePhoto.setImageResource(R.drawable.bg_before_leak_art);
             if (ivAfterPhoto != null) ivAfterPhoto.setImageResource(R.drawable.bg_after_fixed_art);
             setButtonsEnabled(false);
             return;
         }
-
-        setButtonsEnabled(true);
 
         if (tvVerifyLocation != null) {
             tvVerifyLocation.setText(ticket.getFullLocation());
@@ -159,6 +179,15 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
                     ? ticket.getIssueLabel() + "\n" + ticket.getDescription()
                     : ticket.getIssueLabel();
             tvVerifyFaultType.setText(desc);
+        }
+        if (tvContractorNote != null) {
+            String note = ticket.getContractorNote();
+            if (note != null && !note.trim().isEmpty()) {
+                tvContractorNote.setText("Contractor Note: " + note.trim());
+                tvContractorNote.setVisibility(View.VISIBLE);
+            } else {
+                tvContractorNote.setVisibility(View.GONE);
+            }
         }
         if (tvRepairTimestamp != null) {
             Date ts = ticket.getCompletedAt() != null ? ticket.getCompletedAt() : ticket.getCreatedAt();
@@ -170,55 +199,151 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
                 tvRepairTimestamp.setText("Recently fixed");
             }
         }
-        if (tvConsensusRatio != null) {
-            tvConsensusRatio.setText("1 / 2 Verified");
-        }
 
-        // Load real Cloud Storage Before/After photos when URLs exist
+        bindSmartConsensusUi(ticket);
+
+        // Load real Cloud Storage / Base64 Before & After photos with cache
         String beforeUrl = ticket.getPhotoUrl();
-        if (beforeUrl == null || !beforeUrl.equals(loadedBeforeUrl)) {
+        if (ivBeforePhoto != null && (beforeUrl == null || !beforeUrl.equals(loadedBeforeUrl))) {
             loadedBeforeUrl = beforeUrl;
-            loadRemoteImage(ivBeforePhoto, beforeUrl, R.drawable.bg_before_leak_art);
+            RemoteImageLoader.load(requireContext(), beforeUrl, ivBeforePhoto, R.drawable.bg_before_leak_art);
         }
         String afterUrl = ticket.getProofPhotoUrl();
-        if (afterUrl == null || !afterUrl.equals(loadedAfterUrl)) {
+        if (ivAfterPhoto != null && (afterUrl == null || !afterUrl.equals(loadedAfterUrl))) {
             loadedAfterUrl = afterUrl;
-            loadRemoteImage(ivAfterPhoto, afterUrl, R.drawable.bg_after_fixed_art);
+            RemoteImageLoader.load(requireContext(), afterUrl, ivAfterPhoto, R.drawable.bg_after_fixed_art);
         }
     }
 
-    private void loadRemoteImage(@Nullable ImageView target, @Nullable String url, int fallbackRes) {
-        if (target == null) return;
-        if (url == null || url.trim().isEmpty() || !url.startsWith("http")) {
-            target.setImageResource(fallbackRes);
-            return;
-        }
-        target.setImageResource(fallbackRes);
-        final String fetchUrl = url.trim();
-        imageExecutor.execute(() -> {
-            HttpURLConnection conn = null;
-            try {
-                conn = (HttpURLConnection) new URL(fetchUrl).openConnection();
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(8000);
-                conn.setDoInput(true);
-                conn.connect();
-                try (InputStream is = conn.getInputStream()) {
-                    Bitmap bmp = BitmapFactory.decodeStream(is);
-                    if (bmp != null) {
-                        mainHandler.post(() -> {
-                            if (isAdded()) {
-                                target.setImageBitmap(bmp);
-                            }
-                        });
-                    }
-                }
-            } catch (Exception ignored) {
-                // Keep crisp fallback art
-            } finally {
-                if (conn != null) conn.disconnect();
+    private void bindSmartConsensusUi(@NonNull Ticket ticket) {
+        String uid = resolveCurrentUid();
+        List<String> verifiers = ticket.getVerifierUids();
+        int req = Math.max(1, ticket.getRequiredConfirmations());
+
+        boolean isReporter = !uid.isEmpty() && uid.equals(ticket.getReporterUid());
+        boolean isStaffSelf = !uid.isEmpty() && uid.equals(ticket.getAssignedStaffUid());
+        boolean alreadyVerified = !uid.isEmpty() && verifiers.contains(uid);
+
+        if (isReporter) {
+            if (tvConsensusRatio != null) {
+                tvConsensusRatio.setText("Your Report • 1-Tap Confirm Closes Ticket");
             }
-        });
+            if (progressConsensus != null) {
+                progressConsensus.setMax(1);
+                progressConsensus.setProgress(alreadyVerified ? 1 : 0);
+            }
+            if (tvConsensusHint != null) {
+                tvConsensusHint.setText("As the original reporter, confirming closes this ticket immediately.");
+            }
+        } else {
+            if (tvConsensusRatio != null) {
+                tvConsensusRatio.setText("Community Consensus • " + verifiers.size() + " / " + req + " Confirmed");
+            }
+            if (progressConsensus != null) {
+                progressConsensus.setMax(req);
+                progressConsensus.setProgress(Math.min(verifiers.size(), req));
+            }
+            if (tvConsensusHint != null) {
+                int remaining = Math.max(0, req - verifiers.size());
+                tvConsensusHint.setText(remaining == 0
+                        ? "Consensus reached"
+                        : remaining + " more student verification" + (remaining == 1 ? "" : "s") + " required to close ticket");
+            }
+        }
+
+        if (isStaffSelf) {
+            setButtonsEnabled(false);
+            if (tvConsensusHint != null) {
+                tvConsensusHint.setText("Staff cannot verify own repair");
+            }
+        } else if (alreadyVerified) {
+            setButtonsEnabled(false);
+            if (tvConsensusHint != null) {
+                tvConsensusHint.setText("You already confirmed this repair ✓");
+            }
+        } else {
+            setButtonsEnabled(true);
+        }
+    }
+
+    @NonNull
+    private String resolveCurrentUid() {
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (fbUser != null && !TextUtils.isEmpty(fbUser.getUid())) {
+            return fbUser.getUid();
+        }
+        String localUid = LoginScreen.getCurrentUserId(requireContext());
+        return localUid != null ? localUid : "";
+    }
+
+    private void showPhotoViewer(@Nullable String urlOrDataUri,
+                                 @DrawableRes int fallbackRes,
+                                 @NonNull String label) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        View existing = contentRoot.findViewWithTag(PHOTO_VIEWER_TAG);
+        if (existing != null) {
+            contentRoot.removeView(existing);
+        }
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(PHOTO_VIEWER_TAG);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setBackgroundColor(Color.parseColor("#E606090F"));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(36));
+        overlay.setAlpha(0f);
+
+        ImageView fullImage = new ImageView(requireContext());
+        FrameLayout.LayoutParams imgLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        int pad = dp(16);
+        imgLp.setMargins(pad, dp(64), pad, dp(48));
+        fullImage.setLayoutParams(imgLp);
+        fullImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        RemoteImageLoader.load(requireContext(), urlOrDataUri, fullImage, fallbackRes);
+        overlay.addView(fullImage);
+
+        TextView tvLabel = new TextView(requireContext());
+        FrameLayout.LayoutParams lblLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        lblLp.setMargins(dp(20), dp(42), dp(20), 0);
+        tvLabel.setLayoutParams(lblLp);
+        tvLabel.setText(label);
+        tvLabel.setTextColor(Color.WHITE);
+        tvLabel.setTextSize(16f);
+        tvLabel.setTypeface(null, Typeface.BOLD);
+        overlay.addView(tvLabel);
+
+        TextView btnClose = new TextView(requireContext());
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        closeLp.setMargins(dp(20), dp(38), dp(20), 0);
+        btnClose.setLayoutParams(closeLp);
+        btnClose.setText("Close ✕");
+        btnClose.setTextColor(Color.WHITE);
+        btnClose.setTextSize(14f);
+        btnClose.setTypeface(null, Typeface.BOLD);
+        btnClose.setPadding(dp(12), dp(6), dp(12), dp(6));
+        overlay.addView(btnClose);
+
+        Runnable dismiss = () -> overlay.animate()
+                .alpha(0f)
+                .setDuration(180)
+                .withEndAction(() -> contentRoot.removeView(overlay))
+                .start();
+
+        overlay.setOnClickListener(v -> dismiss.run());
+        btnClose.setOnClickListener(v -> dismiss.run());
+
+        contentRoot.addView(overlay);
+        overlay.animate().alpha(1f).setDuration(200).start();
     }
 
     private void submitVerification(boolean confirmedFixed) {
@@ -232,14 +357,22 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
                 new DataManager.OnVerifyCallback() {
                     @Override
                     public void onSuccess(boolean confirmed, int xpAwarded) {
+                        onSuccessResult(confirmed, true, xpAwarded);
+                    }
+
+                    @Override
+                    public void onSuccessResult(boolean confirmed, boolean ticketResolved, int xpAwarded) {
                         if (!isAdded()) return;
                         if (confirmed) {
-                            GlassBanner.show(getActivity(), "Fix Confirmed • +" + xpAwarded + " XP awarded!");
-                            if (getActivity() instanceof MainActivity) {
-                                ((MainActivity) getActivity()).loadFragment(new ProfileLeaderboardScreen());
+                            if (ticketResolved) {
+                                GlassBanner.show(getActivity(), "Fix Verified & Ticket Closed • +" + xpAwarded + " XP!");
+                            } else {
+                                GlassBanner.show(getActivity(), "Vote Recorded (1/2 Confirmed) • +" + xpAwarded + " XP!");
                             }
                         } else {
                             GlassBanner.show(getActivity(), "Reopened & escalated to JPPHB Operations Queue (Urgent)");
+                        }
+                        if (getParentFragmentManager().getBackStackEntryCount() > 0) {
                             getParentFragmentManager().popBackStack();
                         }
                     }
@@ -263,5 +396,9 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
             btnStillBroken.setEnabled(enabled);
             btnStillBroken.setAlpha(alpha);
         }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }

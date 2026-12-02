@@ -10,8 +10,8 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="24dp"
-        android:paddingVertical="36dp">
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="24dp">
 
         <!-- Centered Form Container -->
         <LinearLayout
@@ -24,7 +24,8 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintVertical_bias="0.44">
+            app:layout_constraintVertical_bias="0.44"
+            app:layout_constraintWidth_max="430dp">
 
             <!-- Apple Liquid Glass App Icon Squircle -->
             <com.google.android.material.card.MaterialCardView
@@ -65,7 +66,7 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="13sp" />
 
-            <!-- Liquid Glass Segmented Control (Community vs Operations) -->
+            <!-- Liquid Glass Segmented Control (Sign In vs Create Account) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
@@ -93,11 +94,14 @@
                         android:insetBottom="0dp"
                         android:maxLines="1"
                         android:paddingHorizontal="6dp"
-                        android:text="@string/role_community"
+                        android:text="Sign In"
                         android:textAllCaps="false"
                         android:textColor="?android:attr/textColorPrimary"
                         android:textSize="13sp"
                         android:textStyle="bold"
+                        app:autoSizeMaxTextSize="13sp"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeTextType="uniform"
                         app:cornerRadius="11dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -111,10 +115,13 @@
                         android:insetBottom="0dp"
                         android:maxLines="1"
                         android:paddingHorizontal="6dp"
-                        android:text="@string/role_operations"
+                        android:text="@string/action_create_account"
                         android:textAllCaps="false"
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="13sp"
+                        app:autoSizeMaxTextSize="13sp"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeTextType="uniform"
                         app:cornerRadius="11dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

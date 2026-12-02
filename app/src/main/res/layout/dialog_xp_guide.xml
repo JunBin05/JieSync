@@ -86,7 +86,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Snap a photo and tag the stall for AI emergency triage"
+                    android:text="Snap a photo and tag the cubicle for AI emergency triage"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp" />
 
@@ -151,10 +151,11 @@
         </com.google.android.material.card.MaterialCardView>
 
         <TextView
+            android:id="@+id/tv_xp_guide_next_tier"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Next Tier: Eco Champion unlocks at 500 XP (80 XP to go)"
+            android:text="Submit reports and verify repairs to unlock higher SDG 6 tiers."
             android:textColor="?attr/colorPrimary"
             android:textSize="12sp"
             android:textStyle="bold" />

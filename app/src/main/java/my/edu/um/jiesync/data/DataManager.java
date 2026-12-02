@@ -14,26 +14,33 @@ import androidx.annotation.Nullable;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.SetOptions;
 import com.google.firebase.storage.FirebaseStorage;
 import com.google.firebase.storage.StorageMetadata;
 import com.google.firebase.storage.StorageReference;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import my.edu.um.jiesync.BuildConfig;
+import my.edu.um.jiesync.model.CampusDirectory;
 import my.edu.um.jiesync.model.LeaderboardEntry;
 import my.edu.um.jiesync.model.RestroomFacility;
 import my.edu.um.jiesync.model.UserProfile;
@@ -54,6 +61,11 @@ public class DataManager {
     private static final String TAG = "JieSyncDataManager";
     private static final String COLLECTION_USERS = "users";
     private static final String COLLECTION_TICKETS = "tickets";
+    private static final List<String> ACTIVE_STATUSES = Arrays.asList(
+            TicketStatus.REPORTED.name(),
+            TicketStatus.DISPATCHED.name(),
+            TicketStatus.IN_REPAIR.name(),
+            TicketStatus.PENDING_VERIFICATION.name());
 
     private static DataManager instance;
 
@@ -68,6 +80,9 @@ public class DataManager {
 
     public interface OnVerifyCallback {
         void onSuccess(boolean confirmed, int xpAwarded);
+        default void onSuccessResult(boolean confirmed, boolean ticketResolved, int xpAwarded) {
+            onSuccess(confirmed, xpAwarded);
+        }
         void onFailure(String errorMessage);
     }
 
@@ -79,8 +94,12 @@ public class DataManager {
 
     private ListenerRegistration userProfileListener;
     private ListenerRegistration leaderboardListener;
-    private ListenerRegistration ticketsListener;
+    private ListenerRegistration activeTicketsListener;
+    private ListenerRegistration personalTicketsListener;
     private String listeningUid = "";
+
+    private final List<DocumentSnapshot> activeTicketDocs = new ArrayList<>();
+    private final List<DocumentSnapshot> personalTicketDocs = new ArrayList<>();
 
     private UserProfile currentUser;
     private int currentUserCampusRank = 0;
@@ -96,6 +115,8 @@ public class DataManager {
     private Context appContext;
 
     private DataManager() {
+        storage.setMaxUploadRetryTimeMillis(4000L);
+        storage.setMaxOperationRetryTimeMillis(4000L);
         currentUser = new UserProfile("", "UM Resident", "", "STUDENT", "", "", "", 0, 0.0, 0, 0);
         rebuildFacilitiesFromTickets(Collections.emptyList());
     }
@@ -143,7 +164,8 @@ public class DataManager {
             return;
         }
 
-        if (uid.equals(listeningUid) && userProfileListener != null && leaderboardListener != null && ticketsListener != null) {
+        if (uid.equals(listeningUid) && userProfileListener != null && leaderboardListener != null
+                && activeTicketsListener != null && personalTicketsListener != null) {
             notifyListeners();
             return;
         }
@@ -151,8 +173,10 @@ public class DataManager {
         detachListenersOnly();
         listeningUid = uid;
 
-        // Idempotently seed realistic UM community profiles & tickets if Firestore is empty
-        UmDemoSeeder.seedIfNeeded(db);
+        // Idempotently seed realistic UM community profiles & tickets in debug builds only
+        if (BuildConfig.DEBUG) {
+            UmDemoSeeder.seedIfNeeded(db);
+        }
 
         // 1. Live current user profile: users/{uid}
         userProfileListener = db.collection(COLLECTION_USERS).document(uid)
@@ -168,8 +192,10 @@ public class DataManager {
                     }
                 });
 
-        // 2. Live campus leaderboard: users collection
+        // 2. Bounded live campus leaderboard: top 60 users by XP (zero composite index)
         leaderboardListener = db.collection(COLLECTION_USERS)
+                .orderBy(LoginScreen.KEY_XP, Query.Direction.DESCENDING)
+                .limit(60)
                 .addSnapshotListener((querySnapshot, error) -> {
                     if (error != null) {
                         Log.w(TAG, "users leaderboard listener error: " + error.getMessage());
@@ -181,21 +207,51 @@ public class DataManager {
                     }
                 });
 
-        // 3. Live tickets: drives Recent Reports (reporterUid == uid) + Heatmap active counts
-        ticketsListener = db.collection(COLLECTION_TICKETS)
+        // 3a. Bounded active campus tickets: drives Heatmap, Verify Fix, and duplicate detection
+        activeTicketsListener = db.collection(COLLECTION_TICKETS)
+                .whereIn(Ticket.FIELD_STATUS, ACTIVE_STATUSES)
                 .addSnapshotListener((querySnapshot, error) -> {
                     if (error != null) {
-                        Log.w(TAG, "tickets listener error: " + error.getMessage());
+                        Log.w(TAG, "active tickets listener error: " + error.getMessage());
                         return;
                     }
                     if (querySnapshot != null) {
-                        List<DocumentSnapshot> docs = querySnapshot.getDocuments();
-                        rebuildAllTickets(docs);
-                        rebuildUserSubmissions(docs, listeningUid);
-                        rebuildFacilitiesFromTickets(docs);
-                        notifyListeners();
+                        activeTicketDocs.clear();
+                        activeTicketDocs.addAll(querySnapshot.getDocuments());
+                        mergeAndRebuildTickets();
                     }
                 });
+
+        // 3b. Bounded personal submission history: latest 30 reports for current user
+        personalTicketsListener = db.collection(COLLECTION_TICKETS)
+                .whereEqualTo(Ticket.FIELD_REPORTER_UID, uid)
+                .limit(30)
+                .addSnapshotListener((querySnapshot, error) -> {
+                    if (error != null) {
+                        Log.w(TAG, "personal tickets listener error: " + error.getMessage());
+                        return;
+                    }
+                    if (querySnapshot != null) {
+                        personalTicketDocs.clear();
+                        personalTicketDocs.addAll(querySnapshot.getDocuments());
+                        mergeAndRebuildTickets();
+                    }
+                });
+    }
+
+    private void mergeAndRebuildTickets() {
+        Map<String, DocumentSnapshot> merged = new LinkedHashMap<>();
+        for (DocumentSnapshot doc : activeTicketDocs) {
+            merged.put(doc.getId(), doc);
+        }
+        for (DocumentSnapshot doc : personalTicketDocs) {
+            merged.put(doc.getId(), doc);
+        }
+        List<DocumentSnapshot> mergedDocs = new ArrayList<>(merged.values());
+        rebuildAllTickets(mergedDocs);
+        rebuildUserSubmissions(mergedDocs, listeningUid);
+        rebuildFacilitiesFromTickets(mergedDocs);
+        notifyListeners();
     }
 
     public synchronized void stopListening() {
@@ -208,6 +264,8 @@ public class DataManager {
         facultyEntries.clear();
         userSubmissions.clear();
         allTickets.clear();
+        activeTicketDocs.clear();
+        personalTicketDocs.clear();
         currentUser = new UserProfile("", "UM Resident", "", "STUDENT", "", "", "", 0, 0.0, 0, 0);
         rebuildFacilitiesFromTickets(Collections.emptyList());
         notifyListeners();
@@ -222,9 +280,13 @@ public class DataManager {
             leaderboardListener.remove();
             leaderboardListener = null;
         }
-        if (ticketsListener != null) {
-            ticketsListener.remove();
-            ticketsListener = null;
+        if (activeTicketsListener != null) {
+            activeTicketsListener.remove();
+            activeTicketsListener = null;
+        }
+        if (personalTicketsListener != null) {
+            personalTicketsListener.remove();
+            personalTicketsListener = null;
         }
     }
 
@@ -323,60 +385,76 @@ public class DataManager {
                     p.getTotalXp(), p.getWaterSavedLiters(), isMe));
         }
 
-        // 2. Hostels (KK) Leaderboard — excludes OFF_CAMPUS & blank colleges
-        Map<String, int[]> hostelXpMap = new LinkedHashMap<>();
+        // 2. Hostels (KK) Leaderboard — average XP per active resident (excludes OFF_CAMPUS & blank colleges)
+        Map<String, int[]> hostelXpAndCount = new LinkedHashMap<>();
         Map<String, Double> hostelWaterMap = new LinkedHashMap<>();
         for (UserProfile p : profiles) {
             String col = p.getCollege();
             if (col == null || col.trim().isEmpty() || p.isOffCampus()) continue;
             String key = col.trim().toUpperCase(Locale.ROOT);
-            hostelXpMap.computeIfAbsent(key, k -> new int[]{0})[0] += p.getTotalXp();
+            int[] agg = hostelXpAndCount.computeIfAbsent(key, k -> new int[]{0, 0});
+            agg[0] += p.getTotalXp();
+            agg[1] += 1;
             hostelWaterMap.put(key, hostelWaterMap.getOrDefault(key, 0.0) + p.getWaterSavedLiters());
         }
         String myCollegeKey = (currentUser != null && !currentUser.isOffCampus() && currentUser.getCollege() != null)
                 ? currentUser.getCollege().trim().toUpperCase(Locale.ROOT) : "";
         hostelEntries.clear();
-        List<String> sortedHostels = new ArrayList<>(hostelXpMap.keySet());
+        List<String> sortedHostels = new ArrayList<>(hostelXpAndCount.keySet());
         sortedHostels.sort((a, b) -> {
-            int cmp = Integer.compare(hostelXpMap.get(b)[0], hostelXpMap.get(a)[0]);
+            int[] aa = hostelXpAndCount.get(a);
+            int[] bb = hostelXpAndCount.get(b);
+            int avgA = aa[1] > 0 ? Math.round((float) aa[0] / aa[1]) : 0;
+            int avgB = bb[1] > 0 ? Math.round((float) bb[0] / bb[1]) : 0;
+            int cmp = Integer.compare(avgB, avgA);
             if (cmp != 0) return cmp;
             return Double.compare(hostelWaterMap.getOrDefault(b, 0.0), hostelWaterMap.getOrDefault(a, 0.0));
         });
         for (int i = 0; i < sortedHostels.size(); i++) {
             String code = sortedHostels.get(i);
+            int[] agg = hostelXpAndCount.get(code);
+            int avgXp = agg[1] > 0 ? Math.round((float) agg[0] / agg[1]) : 0;
             boolean isMine = !myCollegeKey.isEmpty() && myCollegeKey.equals(code);
             String label = isMine ? (code + " (Your College)") : code;
             hostelEntries.add(new LeaderboardEntry(
                     i + 1, label, code, "HOSTEL",
-                    hostelXpMap.get(code)[0], hostelWaterMap.getOrDefault(code, 0.0), isMine));
+                    avgXp, hostelWaterMap.getOrDefault(code, 0.0), isMine));
         }
 
-        // 3. Faculties Leaderboard — includes all students (both on-campus and Off-Campus!)
-        Map<String, int[]> facultyXpMap = new LinkedHashMap<>();
+        // 3. Faculties Leaderboard — average XP per active resident (includes on-campus and Off-Campus)
+        Map<String, int[]> facultyXpAndCount = new LinkedHashMap<>();
         Map<String, Double> facultyWaterMap = new LinkedHashMap<>();
         for (UserProfile p : profiles) {
             String fac = p.getFaculty();
             if (fac == null || fac.trim().isEmpty()) continue;
             String key = fac.trim().toUpperCase(Locale.ROOT);
-            facultyXpMap.computeIfAbsent(key, k -> new int[]{0})[0] += p.getTotalXp();
+            int[] agg = facultyXpAndCount.computeIfAbsent(key, k -> new int[]{0, 0});
+            agg[0] += p.getTotalXp();
+            agg[1] += 1;
             facultyWaterMap.put(key, facultyWaterMap.getOrDefault(key, 0.0) + p.getWaterSavedLiters());
         }
         String myFacultyKey = (currentUser != null && currentUser.getFaculty() != null)
                 ? currentUser.getFaculty().trim().toUpperCase(Locale.ROOT) : "";
         facultyEntries.clear();
-        List<String> sortedFaculties = new ArrayList<>(facultyXpMap.keySet());
+        List<String> sortedFaculties = new ArrayList<>(facultyXpAndCount.keySet());
         sortedFaculties.sort((a, b) -> {
-            int cmp = Integer.compare(facultyXpMap.get(b)[0], facultyXpMap.get(a)[0]);
+            int[] aa = facultyXpAndCount.get(a);
+            int[] bb = facultyXpAndCount.get(b);
+            int avgA = aa[1] > 0 ? Math.round((float) aa[0] / aa[1]) : 0;
+            int avgB = bb[1] > 0 ? Math.round((float) bb[0] / bb[1]) : 0;
+            int cmp = Integer.compare(avgB, avgA);
             if (cmp != 0) return cmp;
             return Double.compare(facultyWaterMap.getOrDefault(b, 0.0), facultyWaterMap.getOrDefault(a, 0.0));
         });
         for (int i = 0; i < sortedFaculties.size(); i++) {
             String code = sortedFaculties.get(i);
+            int[] agg = facultyXpAndCount.get(code);
+            int avgXp = agg[1] > 0 ? Math.round((float) agg[0] / agg[1]) : 0;
             boolean isMine = !myFacultyKey.isEmpty() && myFacultyKey.equals(code);
             String label = isMine ? (code + " (Your Faculty)") : code;
             facultyEntries.add(new LeaderboardEntry(
                     i + 1, label, code, "FACULTY",
-                    facultyXpMap.get(code)[0], facultyWaterMap.getOrDefault(code, 0.0), isMine));
+                    avgXp, facultyWaterMap.getOrDefault(code, 0.0), isMine));
         }
     }
 
@@ -392,6 +470,13 @@ public class DataManager {
                     .setIssueType(getStr(doc, Ticket.FIELD_ISSUE_TYPE, "Restroom Issue"))
                     .setDescription(getStr(doc, Ticket.FIELD_DESCRIPTION, ""))
                     .setPhotoUrl(getStr(doc, Ticket.FIELD_PHOTO_URL, ""))
+                    .setPhotoUrls(getStrList(doc, Ticket.FIELD_PHOTO_URLS))
+                    .setUpvoteCount(getInt(doc, Ticket.FIELD_UPVOTE_COUNT, 0))
+                    .setUpvoterUids(getStrList(doc, Ticket.FIELD_UPVOTER_UIDS))
+                    .setVerifierUids(getStrList(doc, Ticket.FIELD_VERIFIER_UIDS))
+                    .setRequiredConfirmations(Math.max(1, getInt(doc, Ticket.FIELD_REQUIRED_CONFIRMATIONS, 2)))
+                    .setContractorNote(getStr(doc, Ticket.FIELD_CONTRACTOR_NOTE, ""))
+                    .setResolutionType(getStr(doc, Ticket.FIELD_RESOLUTION_TYPE, ""))
                     .setSeverity(Severity.resolve(getStr(doc, Ticket.FIELD_SEVERITY, "MEDIUM"), getInt(doc, Ticket.FIELD_SEVERITY_SCORE, 3)))
                     .setSeverityScore(getInt(doc, Ticket.FIELD_SEVERITY_SCORE, 3))
                     .setUrgentDispatch(Boolean.TRUE.equals(doc.getBoolean(Ticket.FIELD_URGENT_DISPATCH)))
@@ -400,9 +485,13 @@ public class DataManager {
                     .setAssignedStaffName(getStr(doc, Ticket.FIELD_ASSIGNED_STAFF_NAME, ""))
                     .setProofPhotoUrl(getStr(doc, Ticket.FIELD_PROOF_PHOTO_URL, ""));
             Timestamp created = doc.getTimestamp(Ticket.FIELD_CREATED_AT);
+            Timestamp dispatched = doc.getTimestamp(Ticket.FIELD_DISPATCHED_AT);
+            Timestamp repairStarted = doc.getTimestamp(Ticket.FIELD_REPAIR_STARTED_AT);
             Timestamp completed = doc.getTimestamp(Ticket.FIELD_COMPLETED_AT);
             Timestamp resolved = doc.getTimestamp(Ticket.FIELD_RESOLVED_AT);
             if (created != null) t.setCreatedAt(created.toDate());
+            if (dispatched != null) t.setDispatchedAt(dispatched.toDate());
+            if (repairStarted != null) t.setRepairStartedAt(repairStarted.toDate());
             if (completed != null) t.setCompletedAt(completed.toDate());
             if (resolved != null) t.setResolvedAt(resolved.toDate());
             allTickets.add(t);
@@ -424,18 +513,172 @@ public class DataManager {
         return result;
     }
 
+    /** Returns all tickets submitted by the currently signed-in resident (newest first). */
+    public List<Ticket> getCurrentUserTickets() {
+        List<Ticket> result = new ArrayList<>();
+        if (listeningUid == null || listeningUid.isEmpty()) return result;
+        for (Ticket t : allTickets) {
+            if (listeningUid.equals(t.getReporterUid())) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    /** Returns active (non-resolved) tickets submitted by the currently signed-in resident. */
+    public List<Ticket> getCurrentUserActiveTickets() {
+        List<Ticket> result = new ArrayList<>();
+        for (Ticket t : getCurrentUserTickets()) {
+            if (t.getStatus() != TicketStatus.RESOLVED) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
     public List<Ticket> getActiveTicketsForZone(String zoneTag) {
         List<Ticket> result = new ArrayList<>();
         if (zoneTag == null || zoneTag.isEmpty()) return result;
-        String target = normalizeZoneKey(zoneTag.toUpperCase(Locale.ROOT));
+        String target = CampusDirectory.normalizeZoneKey(zoneTag.toUpperCase(Locale.ROOT));
         for (Ticket t : allTickets) {
             if (t.getStatus() == TicketStatus.RESOLVED) continue;
-            String z = t.getZone() != null ? normalizeZoneKey(t.getZone().toUpperCase(Locale.ROOT)) : "";
+            String z = t.getZone() != null ? CampusDirectory.normalizeZoneKey(t.getZone().toUpperCase(Locale.ROOT)) : "";
             if (target.equals(z)) {
                 result.add(t);
             }
         }
         return result;
+    }
+
+    /**
+     * Finds an existing open (non-RESOLVED) ticket for the exact same stall/cubicle
+     * so students can upvote/append photos instead of creating duplicate tickets.
+     */
+    @Nullable
+    public Ticket findOpenTicketForStall(@Nullable String zone,
+                                         @Nullable String block,
+                                         @Nullable String floor,
+                                         @Nullable String stallId) {
+        if (zone == null || zone.trim().isEmpty() || stallId == null || stallId.trim().isEmpty()) {
+            return null;
+        }
+        String targetZone = CampusDirectory.normalizeZoneKey(zone);
+        String targetUnit = CampusDirectory.canonicalUnitKey(block, floor, stallId);
+
+        for (Ticket t : allTickets) {
+            if (t.getStatus() == TicketStatus.RESOLVED) continue;
+            String tz = CampusDirectory.normalizeZoneKey(t.getZone());
+            String tUnit = CampusDirectory.canonicalUnitKey(t.getBlock(), t.getFloor(), t.getStallId());
+            if (targetZone.equalsIgnoreCase(tz) && targetUnit.equals(tUnit)) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Upvotes an existing open ticket (+3 XP once per UID) and optionally attaches an additional photo.
+     */
+    public void upvoteTicket(@NonNull Context context,
+                             @NonNull String ticketId,
+                             @Nullable Uri optionalPhotoUri,
+                             @Nullable OnSubmitCallback callback) {
+        ensureListening(context);
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        String uid = (fbUser != null) ? fbUser.getUid() : LoginScreen.getCurrentUserId(context);
+        if (uid == null || uid.isEmpty()) {
+            if (callback != null) callback.onFailure("Please sign in first.");
+            return;
+        }
+
+        if (optionalPhotoUri != null) {
+            Context appCtx = context.getApplicationContext();
+            ioExecutor.execute(() -> {
+                try {
+                    byte[] jpeg = ImageCompressor.compressForUpload(appCtx.getContentResolver(), optionalPhotoUri);
+                    String path = "incident_photos/" + uid + "/" + System.currentTimeMillis() + ".jpg";
+                    StorageReference ref = storage.getReference().child(path);
+                    StorageMetadata meta = new StorageMetadata.Builder().setContentType("image/jpeg").build();
+                    ref.putBytes(jpeg, meta)
+                            .continueWithTask(task -> {
+                                if (!task.isSuccessful()) throw task.getException();
+                                return ref.getDownloadUrl();
+                            })
+                            .addOnSuccessListener(uri -> commitUpvoteTransaction(
+                                    uid, ticketId, uri != null ? uri.toString() : null, callback))
+                            .addOnFailureListener(err -> {
+                                String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpeg);
+                                commitUpvoteTransaction(uid, ticketId,
+                                        fallbackDataUri.isEmpty() ? null : fallbackDataUri, callback);
+                            });
+                } catch (Exception e) {
+                    mainHandler.post(() -> commitUpvoteTransaction(uid, ticketId, null, callback));
+                }
+            });
+        } else {
+            commitUpvoteTransaction(uid, ticketId, null, callback);
+        }
+    }
+
+    private void commitUpvoteTransaction(@NonNull String uid,
+                                         @NonNull String ticketId,
+                                         @Nullable String uploadedPhotoUrl,
+                                         @Nullable OnSubmitCallback callback) {
+        DocumentReference ticketRef = db.collection(COLLECTION_TICKETS).document(ticketId);
+        db.<Void>runTransaction(transaction -> {
+                    DocumentSnapshot snap = transaction.get(ticketRef);
+                    if (!snap.exists()) {
+                        throw new IllegalStateException("Ticket no longer exists.");
+                    }
+                    String status = getStr(snap, Ticket.FIELD_STATUS, "REPORTED");
+                    if (TicketStatus.RESOLVED.name().equalsIgnoreCase(status)) {
+                        throw new IllegalStateException("This ticket is already resolved.");
+                    }
+                    List<String> upvoters = getStrList(snap, Ticket.FIELD_UPVOTER_UIDS);
+                    if (upvoters.contains(uid)) {
+                        throw new IllegalStateException("You have already upvoted this report.");
+                    }
+                    upvoters.add(uid);
+
+                    Map<String, Object> updates = new HashMap<>();
+                    updates.put(Ticket.FIELD_UPVOTER_UIDS, upvoters);
+                    updates.put(Ticket.FIELD_UPVOTE_COUNT, getInt(snap, Ticket.FIELD_UPVOTE_COUNT, 0) + 1);
+                    updates.put(Ticket.FIELD_UPDATED_AT, Timestamp.now());
+
+                    if (uploadedPhotoUrl != null && !uploadedPhotoUrl.trim().isEmpty()) {
+                        List<String> photoUrls = getStrList(snap, Ticket.FIELD_PHOTO_URLS);
+                        String primary = getStr(snap, Ticket.FIELD_PHOTO_URL, "");
+                        if (photoUrls.isEmpty() && !primary.isEmpty()) {
+                            photoUrls.add(primary);
+                        }
+                        if (photoUrls.size() < 3) {
+                            photoUrls.add(uploadedPhotoUrl.trim());
+                            updates.put(Ticket.FIELD_PHOTO_URLS, photoUrls);
+                            if (primary.isEmpty()) {
+                                updates.put(Ticket.FIELD_PHOTO_URL, photoUrls.get(0));
+                            }
+                        }
+                    }
+
+                    transaction.update(ticketRef, updates);
+                    return null;
+                })
+                .addOnSuccessListener(unused -> {
+                    final int xpAward = 3;
+                    Map<String, Object> userUpdates = new HashMap<>();
+                    userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
+                    db.collection(COLLECTION_USERS).document(uid)
+                            .set(userUpdates, SetOptions.merge())
+                            .addOnFailureListener(e -> Log.w(TAG, "Failed updating upvote XP: " + e.getMessage()));
+                    if (callback != null) {
+                        callback.onSuccess(ticketId, xpAward, 0.0);
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    if (callback != null) {
+                        callback.onFailure(e.getLocalizedMessage() != null ? e.getLocalizedMessage() : "Could not upvote ticket.");
+                    }
+                });
     }
 
     @Nullable
@@ -448,8 +691,13 @@ public class DataManager {
     }
 
     /**
-     * Crowd verification (FR5.1): marks a PENDING_VERIFICATION ticket as RESOLVED (+5 XP)
-     * or reopens it to REPORTED with urgentDispatch=true if still broken.
+     * Crowd verification (FR5.1):
+     * - Blocks contractor self-verification and duplicate votes from the same UID.
+     * - Smart 2-step verification: closes immediately to RESOLVED if the original reporter
+     *   confirms OR if verifierUids.size() reaches requiredConfirmations (default 2).
+     *   Otherwise stays PENDING_VERIFICATION while recording the vote (1/2 confirmed).
+     * - Awards +5 XP to verifier on confirmation and credits real waterSavedLiters to the
+     *   reporter when transitioning to RESOLVED (VERIFIED_FIX).
      */
     public void verifyTicket(@NonNull Context context,
                              @NonNull String ticketId,
@@ -463,43 +711,107 @@ public class DataManager {
             return;
         }
 
-        Timestamp now = Timestamp.now();
-        String newStatus = confirmedFixed ? TicketStatus.RESOLVED.name() : TicketStatus.REPORTED.name();
+        DocumentReference ticketRef = db.collection(COLLECTION_TICKETS).document(ticketId);
+        db.runTransaction(transaction -> {
+                    DocumentSnapshot snap = transaction.get(ticketRef);
+                    if (!snap.exists()) {
+                        throw new IllegalStateException("This ticket no longer exists.");
+                    }
+                    String statusStr = getStr(snap, Ticket.FIELD_STATUS, "REPORTED");
+                    if (!TicketStatus.PENDING_VERIFICATION.name().equalsIgnoreCase(statusStr)) {
+                        throw new IllegalStateException("This repair is no longer pending verification.");
+                    }
+                    String assignedStaffUid = getStr(snap, Ticket.FIELD_ASSIGNED_STAFF_UID, "");
+                    if (uid.equals(assignedStaffUid)) {
+                        throw new IllegalStateException("Contractors cannot verify their own repair.");
+                    }
+                    List<String> verifierUids = getStrList(snap, Ticket.FIELD_VERIFIER_UIDS);
+                    if (verifierUids.contains(uid)) {
+                        throw new IllegalStateException("You have already verified this repair.");
+                    }
 
-        Map<String, Object> historyEntry = new HashMap<>();
-        historyEntry.put("status", newStatus);
-        historyEntry.put("changedBy", uid);
-        historyEntry.put("changedAt", now);
-        historyEntry.put("note", confirmedFixed
-                ? "Verified fixed by UM Resident"
-                : "Reopened by UM Resident: Still broken");
+                    Timestamp now = Timestamp.now();
+                    String reporterUid = getStr(snap, Ticket.FIELD_REPORTER_UID, "");
+                    int requiredConfirmations = Math.max(1, getInt(snap, Ticket.FIELD_REQUIRED_CONFIRMATIONS, 2));
 
-        Map<String, Object> updates = new HashMap<>();
-        updates.put(Ticket.FIELD_STATUS, newStatus);
-        updates.put(Ticket.FIELD_UPDATED_AT, now);
-        updates.put(Ticket.FIELD_STATUS_HISTORY, FieldValue.arrayUnion(historyEntry));
-        if (confirmedFixed) {
-            updates.put(Ticket.FIELD_RESOLVED_AT, now);
-        } else {
-            updates.put(Ticket.FIELD_URGENT_DISPATCH, true);
-            updates.put("reopenCount", FieldValue.increment(1));
-        }
-
-        db.collection(COLLECTION_TICKETS).document(ticketId)
-                .update(updates)
-                .addOnSuccessListener(unused -> {
-                    final int xpAward = confirmedFixed ? 5 : 0;
                     if (confirmedFixed) {
-                        Map<String, Object> userUpdates = new HashMap<>();
-                        userUpdates.put(LoginScreen.KEY_VERIFICATIONS_COUNT, FieldValue.increment(1));
-                        userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
-                        userUpdates.put(LoginScreen.KEY_WATER_SAVED, FieldValue.increment(120.0));
+                        verifierUids.add(uid);
+                        boolean shouldResolve = uid.equals(reporterUid)
+                                || verifierUids.size() >= requiredConfirmations;
+                        String newStatus = shouldResolve
+                                ? TicketStatus.RESOLVED.name()
+                                : TicketStatus.PENDING_VERIFICATION.name();
+
+                        Map<String, Object> historyEntry = new HashMap<>();
+                        historyEntry.put("status", newStatus);
+                        historyEntry.put("changedBy", uid);
+                        historyEntry.put("changedAt", now);
+                        historyEntry.put("note", shouldResolve
+                                ? "Verified fixed by UM Resident"
+                                : "Confirmed fixed (" + verifierUids.size() + "/" + requiredConfirmations + ")");
+
+                        Map<String, Object> updates = new HashMap<>();
+                        updates.put(Ticket.FIELD_STATUS, newStatus);
+                        updates.put(Ticket.FIELD_VERIFIER_UIDS, verifierUids);
+                        updates.put(Ticket.FIELD_UPDATED_AT, now);
+                        updates.put(Ticket.FIELD_STATUS_HISTORY, FieldValue.arrayUnion(historyEntry));
+
+                        double waterSaved = 0.0;
+                        if (shouldResolve) {
+                            String issueType = getStr(snap, Ticket.FIELD_ISSUE_TYPE, "");
+                            Timestamp createdTs = snap.getTimestamp(Ticket.FIELD_CREATED_AT);
+                            Timestamp completedTs = snap.getTimestamp(Ticket.FIELD_COMPLETED_AT);
+                            waterSaved = WaterSavingsCalculator.calculateTicketWaterSaved(
+                                    issueType,
+                                    createdTs != null ? createdTs.toDate() : null,
+                                    completedTs != null ? completedTs.toDate() : null,
+                                    Ticket.RESOLUTION_VERIFIED_FIX);
+                            updates.put(Ticket.FIELD_RESOLUTION_TYPE, Ticket.RESOLUTION_VERIFIED_FIX);
+                            updates.put(Ticket.FIELD_RESOLVED_AT, now);
+                            updates.put("estimatedWaterSavedLiters", waterSaved);
+                        }
+                        transaction.update(ticketRef, updates);
+                        return new VerifyOutcome(true, shouldResolve, reporterUid, waterSaved);
+                    } else {
+                        Map<String, Object> historyEntry = new HashMap<>();
+                        historyEntry.put("status", TicketStatus.REPORTED.name());
+                        historyEntry.put("changedBy", uid);
+                        historyEntry.put("changedAt", now);
+                        historyEntry.put("note", "Reopened by UM Resident: Still broken");
+
+                        Map<String, Object> updates = new HashMap<>();
+                        updates.put(Ticket.FIELD_STATUS, TicketStatus.REPORTED.name());
+                        updates.put(Ticket.FIELD_VERIFIER_UIDS, Collections.emptyList());
+                        updates.put(Ticket.FIELD_UPDATED_AT, now);
+                        updates.put(Ticket.FIELD_URGENT_DISPATCH, true);
+                        updates.put("reopenCount", FieldValue.increment(1));
+                        updates.put(Ticket.FIELD_STATUS_HISTORY, FieldValue.arrayUnion(historyEntry));
+                        transaction.update(ticketRef, updates);
+                        return new VerifyOutcome(false, false, reporterUid, 0.0);
+                    }
+                })
+                .addOnSuccessListener(outcome -> {
+                    final int xpAward = outcome.confirmed ? 5 : 0;
+                    if (outcome.confirmed) {
+                        Map<String, Object> verifierUpdates = new HashMap<>();
+                        verifierUpdates.put(LoginScreen.KEY_VERIFICATIONS_COUNT, FieldValue.increment(1));
+                        verifierUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
                         db.collection(COLLECTION_USERS).document(uid)
-                                .set(userUpdates, SetOptions.merge())
+                                .set(verifierUpdates, SetOptions.merge())
+                                .addOnSuccessListener(u -> checkAndAwardMilestoneBadges(uid))
                                 .addOnFailureListener(e -> Log.w(TAG, "Failed updating verify XP: " + e.getMessage()));
+
+                        if (outcome.resolved && outcome.waterSaved > 0.0 && !outcome.reporterUid.isEmpty()) {
+                            Map<String, Object> reporterUpdates = new HashMap<>();
+                            reporterUpdates.put(LoginScreen.KEY_WATER_SAVED, FieldValue.increment(outcome.waterSaved));
+                            db.collection(COLLECTION_USERS).document(outcome.reporterUid)
+                                    .set(reporterUpdates, SetOptions.merge())
+                                    .addOnSuccessListener(u -> checkAndAwardMilestoneBadges(outcome.reporterUid))
+                                    .addOnFailureListener(e -> Log.w(TAG, "Failed crediting reporter water saved: " + e.getMessage()));
+                        }
                     }
                     if (callback != null) {
-                        callback.onSuccess(confirmedFixed, xpAward);
+                        callback.onSuccessResult(outcome.confirmed, outcome.resolved, xpAward);
                     }
                 })
                 .addOnFailureListener(e -> {
@@ -507,6 +819,20 @@ public class DataManager {
                         callback.onFailure(e.getLocalizedMessage() != null ? e.getLocalizedMessage() : "Could not update ticket.");
                     }
                 });
+    }
+
+    private static final class VerifyOutcome {
+        final boolean confirmed;
+        final boolean resolved;
+        final String reporterUid;
+        final double waterSaved;
+
+        VerifyOutcome(boolean confirmed, boolean resolved, String reporterUid, double waterSaved) {
+            this.confirmed = confirmed;
+            this.resolved = resolved;
+            this.reporterUid = reporterUid;
+            this.waterSaved = waterSaved;
+        }
     }
 
     private void rebuildUserSubmissions(List<DocumentSnapshot> ticketDocs, String myUid) {
@@ -533,7 +859,7 @@ public class DataManager {
                 locBuilder.append(" • ").append(formatFloorLabel(floor));
             }
             if (!stall.isEmpty()) {
-                locBuilder.append(" • ").append(stall.toLowerCase(Locale.ROOT).contains("stall") ? stall : ("Stall " + stall));
+                locBuilder.append(" • ").append(Ticket.formatStallLabel(stall));
             }
             String location = locBuilder.toString();
 
@@ -562,6 +888,7 @@ public class DataManager {
 
     private void rebuildFacilitiesFromTickets(List<DocumentSnapshot> ticketDocs) {
         Map<String, Integer> activeCounts = new HashMap<>();
+        Map<String, Set<String>> distinctBrokenUnitsByZone = new HashMap<>();
         Map<String, Boolean> urgentByZone = new HashMap<>();
         int pendingVerif = 0;
 
@@ -575,8 +902,14 @@ public class DataManager {
             String zone = getStr(doc, "zone", "").toUpperCase(Locale.ROOT);
             if (zone.isEmpty()) continue;
 
-            String normalizedKey = normalizeZoneKey(zone);
+            String normalizedKey = CampusDirectory.normalizeZoneKey(zone);
             activeCounts.put(normalizedKey, activeCounts.getOrDefault(normalizedKey, 0) + 1);
+
+            String unitKey = CampusDirectory.canonicalUnitKey(
+                    getStr(doc, Ticket.FIELD_BLOCK, ""),
+                    getStr(doc, Ticket.FIELD_FLOOR, ""),
+                    getStr(doc, Ticket.FIELD_STALL_ID, ""));
+            distinctBrokenUnitsByZone.computeIfAbsent(normalizedKey, k -> new HashSet<>()).add(unitKey);
 
             boolean urgent = Boolean.TRUE.equals(doc.getBoolean("urgentDispatch"))
                     || "CRITICAL".equalsIgnoreCase(getStr(doc, "severity", ""));
@@ -587,27 +920,20 @@ public class DataManager {
         this.pendingVerificationCount = pendingVerif;
 
         facilities.clear();
-        // Geographically verified Universiti Malaya (UM) campus landmarks & coordinates
-        facilities.add(buildFacility("F-101", "KK10 — Tun Ahmad Zaidi", "HOSTEL", "KK10", 12, activeCounts, urgentByZone, 3.1251, 101.6525));
-        facilities.add(buildFacility("F-102", "KK12 — Raja Dr. Nazrin Shah", "HOSTEL", "KK12", 10, activeCounts, urgentByZone, 3.1249, 101.6608));
-        facilities.add(buildFacility("F-103", "FSKTM (Computer Science & IT)", "ACADEMIC", "FSKTM", 15, activeCounts, urgentByZone, 3.1284, 101.6505));
-        facilities.add(buildFacility("F-104", "Faculty of Engineering", "ACADEMIC", "ENG", 20, activeCounts, urgentByZone, 3.1179, 101.6553));
-        facilities.add(buildFacility("F-105", "KK1 — Tuanku Abdul Rahman", "HOSTEL", "KK1", 8, activeCounts, urgentByZone, 3.1205, 101.6500));
-        facilities.add(buildFacility("F-106", "Dewan Tunku Canselor (DTC)", "ACADEMIC", "DTC", 14, activeCounts, urgentByZone, 3.1220, 101.6566));
-        facilities.add(buildFacility("F-107", "Water Dispenser — KK10", "WATER", "WATER_KK10", 4, activeCounts, urgentByZone, 3.1237, 101.6537));
-        facilities.add(buildFacility("F-108", "Faculty of Science", "ACADEMIC", "SCIENCE", 18, activeCounts, urgentByZone, 3.1228, 101.6542));
-        facilities.add(buildFacility("F-109", "UM Main Library", "ACADEMIC", "LIBRARY", 12, activeCounts, urgentByZone, 3.1215, 101.6531));
-        facilities.add(buildFacility("F-110", "KK8 — Kinabalu", "HOSTEL", "KK8", 12, activeCounts, urgentByZone, 3.1299, 101.6494));
-        facilities.add(buildFacility("F-111", "KK7 — Za'ba", "HOSTEL", "KK7", 10, activeCounts, urgentByZone, 3.1253, 101.6508));
-        facilities.add(buildFacility("F-112", "KK6 — Ibnu Sina", "HOSTEL", "KK6", 10, activeCounts, urgentByZone, 3.1155, 101.6557));
-        facilities.add(buildFacility("F-113", "KK4 — Bestari", "HOSTEL", "KK4", 10, activeCounts, urgentByZone, 3.1257, 101.6479));
+        for (CampusDirectory.CampusZone z : CampusDirectory.getAllZones()) {
+            Set<String> brokenUnits = distinctBrokenUnitsByZone.get(z.getTag());
+            int distinctBroken = brokenUnits != null ? brokenUnits.size() : 0;
+            facilities.add(buildFacility(
+                    z.getId(), z.getName(), z.getCategory(), z.getTag(), z.getTotalUnits(),
+                    activeCounts, distinctBroken, urgentByZone, z.getLat(), z.getLng()));
+        }
     }
 
     private RestroomFacility buildFacility(String id, String name, String category, String tag, int total,
-                                           Map<String, Integer> activeCounts, Map<String, Boolean> urgentByZone,
-                                           double lat, double lng) {
+                                           Map<String, Integer> activeCounts, int distinctBrokenUnits,
+                                           Map<String, Boolean> urgentByZone, double lat, double lng) {
         int active = activeCounts.getOrDefault(tag, 0);
-        int operational = Math.max(0, total - active);
+        int operational = Math.max(0, total - distinctBrokenUnits);
         boolean urgent = Boolean.TRUE.equals(urgentByZone.get(tag));
         String status;
         if (urgent) {
@@ -631,22 +957,6 @@ public class DataManager {
         return f;
     }
 
-    private String normalizeZoneKey(String rawZone) {
-        if (rawZone.contains("KK10")) return "KK10";
-        if (rawZone.contains("KK12")) return "KK12";
-        if (rawZone.contains("KK8")) return "KK8";
-        if (rawZone.contains("KK7")) return "KK7";
-        if (rawZone.contains("KK6")) return "KK6";
-        if (rawZone.contains("KK4")) return "KK4";
-        if (rawZone.contains("KK1")) return "KK1";
-        if (rawZone.contains("FSKTM")) return "FSKTM";
-        if (rawZone.contains("ENG")) return "ENG";
-        if (rawZone.contains("SCIENCE")) return "SCIENCE";
-        if (rawZone.contains("LIBRARY")) return "LIBRARY";
-        if (rawZone.contains("DTC")) return "DTC";
-        return rawZone;
-    }
-
     public void submitIncidentReport(@NonNull Context context,
                                      @NonNull String zone,
                                      @NonNull String block,
@@ -659,13 +969,11 @@ public class DataManager {
                                      boolean urgentDispatch,
                                      @Nullable OnSubmitCallback callback) {
         submitIncidentReport(context, zone, block, floor, stallId, issueType, description,
-                severity, severityScore, urgentDispatch, null, callback);
+                severity, severityScore, urgentDispatch, (List<Uri>) null, callback);
     }
 
     /**
-     * Submits a real restroom incident report to Firestore `tickets` (Kean Hong's schema),
-     * optionally compresses and uploads the primary incident photo to Cloud Storage,
-     * and atomically increments the reporter's `reportsCount`, `xp`, and `waterSavedLiters`.
+     * Backward-compatible single-photo overload.
      */
     public void submitIncidentReport(@NonNull Context context,
                                      @NonNull String zone,
@@ -679,6 +987,28 @@ public class DataManager {
                                      boolean urgentDispatch,
                                      @Nullable Uri primaryPhotoUri,
                                      @Nullable OnSubmitCallback callback) {
+        List<Uri> uris = primaryPhotoUri != null ? Collections.singletonList(primaryPhotoUri) : null;
+        submitIncidentReport(context, zone, block, floor, stallId, issueType, description,
+                severity, severityScore, urgentDispatch, uris, callback);
+    }
+
+    /**
+     * Submits a restroom incident report to Firestore `tickets` with up to 3 compressed photos,
+     * awards +10 XP & increments `reportsCount` on submission, and stores `estimatedWaterSavedLiters`
+     * using fault-aware flow rates (actual `waterSavedLiters` is credited to the reporter when RESOLVED).
+     */
+    public void submitIncidentReport(@NonNull Context context,
+                                     @NonNull String zone,
+                                     @NonNull String block,
+                                     @NonNull String floor,
+                                     @NonNull String stallId,
+                                     @NonNull String issueType,
+                                     @NonNull String description,
+                                     @NonNull String severity,
+                                     int severityScore,
+                                     boolean urgentDispatch,
+                                     @Nullable List<Uri> photoUris,
+                                     @Nullable OnSubmitCallback callback) {
         ensureListening(context);
 
         FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
@@ -688,41 +1018,72 @@ public class DataManager {
             return;
         }
 
-        if (primaryPhotoUri != null) {
-            Context appCtx = context.getApplicationContext();
-            ioExecutor.execute(() -> {
-                try {
-                    byte[] jpeg = ImageCompressor.compressForUpload(appCtx.getContentResolver(), primaryPhotoUri);
-                    String path = "incident_photos/" + uid + "/" + System.currentTimeMillis() + ".jpg";
-                    StorageReference ref = storage.getReference().child(path);
-                    StorageMetadata meta = new StorageMetadata.Builder().setContentType("image/jpeg").build();
-                    ref.putBytes(jpeg, meta)
-                            .continueWithTask(task -> {
-                                if (!task.isSuccessful()) throw task.getException();
-                                return ref.getDownloadUrl();
-                            })
-                            .addOnSuccessListener(downloadUri -> writeIncidentTicketToFirestore(
-                                    uid, zone, block, floor, stallId, issueType, description,
-                                    severity, severityScore, urgentDispatch,
-                                    downloadUri != null ? downloadUri.toString() : "", callback))
-                            .addOnFailureListener(e -> {
-                                Log.w(TAG, "Photo upload skipped, saving ticket directly: " + e.getMessage());
-                                writeIncidentTicketToFirestore(
-                                        uid, zone, block, floor, stallId, issueType, description,
-                                        severity, severityScore, urgentDispatch, "", callback);
-                            });
-                } catch (Exception e) {
-                    Log.w(TAG, "Photo compression failed, saving ticket without photoUrl: " + e.getMessage());
-                    mainHandler.post(() -> writeIncidentTicketToFirestore(
-                            uid, zone, block, floor, stallId, issueType, description,
-                            severity, severityScore, urgentDispatch, "", callback));
+        List<Uri> boundedUris = new ArrayList<>();
+        if (photoUris != null) {
+            for (Uri u : photoUris) {
+                if (u != null && boundedUris.size() < 3) {
+                    boundedUris.add(u);
                 }
-            });
+            }
+        }
+
+        if (!boundedUris.isEmpty()) {
+            Context appCtx = context.getApplicationContext();
+            List<String> uploadedUrls = new ArrayList<>();
+            uploadPhotoAtIndex(appCtx, uid, boundedUris, 0, uploadedUrls, () ->
+                    writeIncidentTicketToFirestore(
+                            uid, zone, block, floor, stallId, issueType, description,
+                            severity, severityScore, urgentDispatch, uploadedUrls, callback));
         } else {
             writeIncidentTicketToFirestore(
                     uid, zone, block, floor, stallId, issueType, description,
-                    severity, severityScore, urgentDispatch, "", callback);
+                    severity, severityScore, urgentDispatch, Collections.emptyList(), callback);
         }
+    }
+
+    private void uploadPhotoAtIndex(@NonNull Context appCtx,
+                                    @NonNull String uid,
+                                    @NonNull List<Uri> uris,
+                                    int index,
+                                    @NonNull List<String> uploadedUrls,
+                                    @NonNull Runnable onAllFinished) {
+        if (index >= uris.size()) {
+            mainHandler.post(onAllFinished);
+            return;
+        }
+        Uri uri = uris.get(index);
+        ioExecutor.execute(() -> {
+            try {
+                byte[] jpeg = ImageCompressor.compressForUpload(appCtx.getContentResolver(), uri);
+                String path = "incident_photos/" + uid + "/" + System.currentTimeMillis() + "_" + index + ".jpg";
+                StorageReference ref = storage.getReference().child(path);
+                StorageMetadata meta = new StorageMetadata.Builder().setContentType("image/jpeg").build();
+                ref.putBytes(jpeg, meta)
+                        .continueWithTask(task -> {
+                            if (!task.isSuccessful()) throw task.getException();
+                            return ref.getDownloadUrl();
+                        })
+                        .addOnSuccessListener(downloadUri -> {
+                            if (downloadUri != null) {
+                                uploadedUrls.add(downloadUri.toString());
+                            }
+                            uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
+                        })
+                        .addOnFailureListener(e -> {
+                            if (index == 0) {
+                                Log.w(TAG, "Storage unavailable, using compact Firestore photo fallback: " + e.getMessage());
+                                String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpeg);
+                                if (!fallbackDataUri.isEmpty()) {
+                                    uploadedUrls.add(fallbackDataUri);
+                                }
+                            }
+                            uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
+                        });
+            } catch (Exception e) {
+                Log.w(TAG, "Photo compression failed at index " + index + ": " + e.getMessage());
+                uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
+            }
+        });
     }
 
     private void writeIncidentTicketToFirestore(String uid,
@@ -735,12 +1096,14 @@ public class DataManager {
                                                 String severity,
                                                 int severityScore,
                                                 boolean urgentDispatch,
-                                                String photoUrl,
+                                                List<String> photoUrls,
                                                 @Nullable OnSubmitCallback callback) {
-        double flowRateLpm = urgentDispatch ? 1.5 : (severityScore >= 4 ? 0.8 : 0.2);
-        double hoursSaved = urgentDispatch ? 2.0 : (severityScore >= 4 ? 1.5 : 1.0);
-        double estimatedWaterSaved = WaterSavingsCalculator.calculateWaterSavedLiters(flowRateLpm, hoursSaved);
+        double flowRateLpm = WaterSavingsCalculator.flowRateForIssue(issueType);
+        double estimatedWaterSaved = WaterSavingsCalculator.calculateWaterSavedLiters(flowRateLpm, 1.0);
         final int xpAward = 10;
+
+        String primaryPhotoUrl = (photoUrls != null && !photoUrls.isEmpty()) ? photoUrls.get(0) : "";
+        List<String> safePhotoUrls = photoUrls != null ? new ArrayList<>(photoUrls) : new ArrayList<>();
 
         Timestamp now = Timestamp.now();
         Map<String, Object> initialHistory = new HashMap<>();
@@ -749,22 +1112,27 @@ public class DataManager {
         initialHistory.put("changedAt", now);
 
         Map<String, Object> ticketData = new HashMap<>();
-        ticketData.put("reporterUid", uid);
-        ticketData.put("zone", zone);
-        ticketData.put("block", block);
-        ticketData.put("floor", floor);
-        ticketData.put("stallId", stallId);
-        ticketData.put("issueType", issueType);
-        ticketData.put("description", description);
-        ticketData.put("photoUrl", photoUrl != null ? photoUrl : "");
-        ticketData.put("severity", severity);
-        ticketData.put("severityScore", severityScore);
-        ticketData.put("urgentDispatch", urgentDispatch);
-        ticketData.put("status", "REPORTED");
+        ticketData.put(Ticket.FIELD_REPORTER_UID, uid);
+        ticketData.put(Ticket.FIELD_ZONE, zone);
+        ticketData.put(Ticket.FIELD_BLOCK, block);
+        ticketData.put(Ticket.FIELD_FLOOR, floor);
+        ticketData.put(Ticket.FIELD_STALL_ID, stallId);
+        ticketData.put(Ticket.FIELD_ISSUE_TYPE, issueType);
+        ticketData.put(Ticket.FIELD_DESCRIPTION, description);
+        ticketData.put(Ticket.FIELD_PHOTO_URL, primaryPhotoUrl);
+        ticketData.put(Ticket.FIELD_PHOTO_URLS, safePhotoUrls);
+        ticketData.put(Ticket.FIELD_UPVOTE_COUNT, 0);
+        ticketData.put(Ticket.FIELD_UPVOTER_UIDS, Collections.emptyList());
+        ticketData.put(Ticket.FIELD_VERIFIER_UIDS, Collections.emptyList());
+        ticketData.put(Ticket.FIELD_REQUIRED_CONFIRMATIONS, 2);
+        ticketData.put(Ticket.FIELD_SEVERITY, severity);
+        ticketData.put(Ticket.FIELD_SEVERITY_SCORE, severityScore);
+        ticketData.put(Ticket.FIELD_URGENT_DISPATCH, urgentDispatch);
+        ticketData.put(Ticket.FIELD_STATUS, "REPORTED");
         ticketData.put("estimatedWaterSavedLiters", estimatedWaterSaved);
-        ticketData.put("createdAt", now);
-        ticketData.put("updatedAt", now);
-        ticketData.put("statusHistory", Collections.singletonList(initialHistory));
+        ticketData.put(Ticket.FIELD_CREATED_AT, now);
+        ticketData.put(Ticket.FIELD_UPDATED_AT, now);
+        ticketData.put(Ticket.FIELD_STATUS_HISTORY, Collections.singletonList(initialHistory));
 
         db.collection(COLLECTION_TICKETS)
                 .add(ticketData)
@@ -772,10 +1140,10 @@ public class DataManager {
                     Map<String, Object> userUpdates = new HashMap<>();
                     userUpdates.put(LoginScreen.KEY_REPORTS_COUNT, FieldValue.increment(1));
                     userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
-                    userUpdates.put(LoginScreen.KEY_WATER_SAVED, FieldValue.increment(estimatedWaterSaved));
 
                     db.collection(COLLECTION_USERS).document(uid)
                             .set(userUpdates, SetOptions.merge())
+                            .addOnSuccessListener(u -> checkAndAwardMilestoneBadges(uid))
                             .addOnFailureListener(e -> Log.w(TAG, "Failed updating user XP stats: " + e.getMessage()));
 
                     if (callback != null) {
@@ -787,6 +1155,50 @@ public class DataManager {
                         callback.onFailure(e.getLocalizedMessage() != null ? e.getLocalizedMessage() : "Could not submit report.");
                     }
                 });
+    }
+
+    /**
+     * Idempotently awards milestone badge bonus XP tracked via `unlockedBadges` on users/{uid}:
+     * - first_drop (+25 XP at >= 1 report)
+     * - quick_reporter (+50 XP at >= 5 reports)
+     * - water_saver (+100 XP at >= 500 L water saved)
+     */
+    private void checkAndAwardMilestoneBadges(@NonNull String uid) {
+        if (uid.isEmpty()) return;
+        DocumentReference userRef = db.collection(COLLECTION_USERS).document(uid);
+        db.<Void>runTransaction(transaction -> {
+                    DocumentSnapshot snap = transaction.get(userRef);
+                    if (!snap.exists()) return null;
+
+                    int reports = getInt(snap, LoginScreen.KEY_REPORTS_COUNT, 0);
+                    double waterSaved = getDouble(snap, LoginScreen.KEY_WATER_SAVED, 0.0);
+                    List<String> unlocked = getStrList(snap, "unlockedBadges");
+
+                    int bonusXp = 0;
+                    List<String> newlyUnlocked = new ArrayList<>();
+                    if (reports >= 1 && !unlocked.contains("first_drop")) {
+                        newlyUnlocked.add("first_drop");
+                        bonusXp += 25;
+                    }
+                    if (reports >= 5 && !unlocked.contains("quick_reporter")) {
+                        newlyUnlocked.add("quick_reporter");
+                        bonusXp += 50;
+                    }
+                    if (waterSaved >= 500.0 && !unlocked.contains("water_saver")) {
+                        newlyUnlocked.add("water_saver");
+                        bonusXp += 100;
+                    }
+                    if (!newlyUnlocked.isEmpty()) {
+                        List<String> updatedBadges = new ArrayList<>(unlocked);
+                        updatedBadges.addAll(newlyUnlocked);
+                        Map<String, Object> updates = new HashMap<>();
+                        updates.put("unlockedBadges", updatedBadges);
+                        updates.put(LoginScreen.KEY_XP, FieldValue.increment(bonusXp));
+                        transaction.update(userRef, updates);
+                    }
+                    return null;
+                })
+                .addOnFailureListener(e -> Log.w(TAG, "Milestone badge check failed: " + e.getMessage()));
     }
 
     // ---- Getters (compatible with Edrian's API) ----
@@ -808,10 +1220,14 @@ public class DataManager {
         String q = (searchQuery != null) ? searchQuery.trim().toLowerCase(Locale.ROOT) : "";
 
         for (RestroomFacility f : facilities) {
-            boolean matchesCategory = categoryFilter == null
-                    || categoryFilter.isEmpty()
-                    || "ALL".equalsIgnoreCase(categoryFilter)
-                    || f.getCategory().equalsIgnoreCase(categoryFilter);
+            boolean matchesCategory;
+            if (categoryFilter == null || categoryFilter.isEmpty() || "ALL".equalsIgnoreCase(categoryFilter)) {
+                matchesCategory = true;
+            } else if ("ISSUES".equalsIgnoreCase(categoryFilter)) {
+                matchesCategory = f.getReportCount() > 0 || !"OPERATIONAL".equalsIgnoreCase(f.getStatus());
+            } else {
+                matchesCategory = f.getCategory().equalsIgnoreCase(categoryFilter);
+            }
 
             boolean matchesQuery = q.isEmpty()
                     || f.getName().toLowerCase(Locale.ROOT).contains(q)
@@ -821,7 +1237,21 @@ public class DataManager {
                 filtered.add(f);
             }
         }
+
+        // Always bubble Urgent issues first, then Active issues, then Healthy zones
+        filtered.sort((a, b) -> {
+            int pa = facilityStatusPriority(a.getStatus());
+            int pb = facilityStatusPriority(b.getStatus());
+            if (pa != pb) return Integer.compare(pa, pb);
+            return Integer.compare(b.getReportCount(), a.getReportCount());
+        });
         return filtered;
+    }
+
+    private int facilityStatusPriority(String status) {
+        if ("URGENT_OVERFLOW".equalsIgnoreCase(status)) return 0;
+        if ("MINOR_LEAK".equalsIgnoreCase(status)) return 1;
+        return 2;
     }
 
     public double getTotalCampusWaterSavedLiters() {
@@ -861,5 +1291,19 @@ public class DataManager {
     private int getInt(DocumentSnapshot doc, String key, int def) {
         Long v = doc.getLong(key);
         return v != null ? v.intValue() : def;
+    }
+
+    private List<String> getStrList(DocumentSnapshot doc, String key) {
+        List<String> result = new ArrayList<>();
+        Object raw = doc.get(key);
+        if (raw instanceof List<?>) {
+            for (Object item : (List<?>) raw) {
+                if (item != null) {
+                    String s = item.toString().trim();
+                    if (!s.isEmpty()) result.add(s);
+                }
+            }
+        }
+        return result;
     }
 }

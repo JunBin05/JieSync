@@ -12,47 +12,52 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="20dp"
-        android:paddingBottom="108dp">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="116dp">
 
         <!-- Top Header & Actions -->
-        <RelativeLayout
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_alignParentStart="true"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/tv_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
                     android:letterSpacing="-0.025"
+                    android:maxLines="1"
                     android:text="UM JieSync"
                     android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="28sp"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tv_status_badge"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
                     android:text="Campus Live • Syncing..."
                     android:textColor="@color/emerald_green"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -71,7 +76,7 @@
                     android:id="@+id/iv_avatar"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="8dp"
                     android:background="@drawable/bg_circle_surface"
                     android:contentDescription="Profile"
                     android:elevation="2dp"
@@ -79,7 +84,7 @@
                     android:src="@drawable/ic_nav_profile"
                     app:tint="?attr/colorPrimary" />
             </LinearLayout>
-        </RelativeLayout>
+        </LinearLayout>
 
         <!-- Liquid Glass Search Bar -->
         <com.google.android.material.card.MaterialCardView
@@ -155,6 +160,21 @@
                     app:cornerRadius="18dp" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/chip_issues"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="14dp"
+                    android:text="Issues Only"
+                    android:textAllCaps="false"
+                    android:textSize="13sp"
+                    app:cornerRadius="18dp" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/chip_academic"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
@@ -199,6 +219,78 @@
                     app:cornerRadius="18dp" />
             </LinearLayout>
         </HorizontalScrollView>
+
+        <!-- Resident's Own Active Reports Progress Card (Visible whenever user has pending/in-progress reports) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_my_reports_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/glass_card_fill"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="3dp"
+            app:strokeColor="@color/emerald_green"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="15dp"
+                android:paddingVertical="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_my_reports_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="My Active Report"
+                        android:textColor="@color/emerald_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Track Progress ›"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_my_reports_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="KK10 • Block B • Reported"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="12sp" />
+
+                <ProgressBar
+                    android:id="@+id/progress_my_report_stage"
+                    style="@android:style/Widget.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="8dp"
+                    android:max="4"
+                    android:progress="1"
+                    android:progressDrawable="@drawable/bg_ios_progress" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <!-- Dedicated Crowd Verification Callout (Visible ONLY when Firestore has PENDING_VERIFICATION tickets) -->
         <com.google.android.material.card.MaterialCardView
@@ -315,58 +407,70 @@
                     android:layout_height="match_parent"
                     android:visibility="gone" />
 
-                <!-- Floating Liquid Glass Map Title Pill -->
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="wrap_content"
+                <!-- Non-Overlapping Top Floating Bar (Map Title + Expand Button) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="top|start"
-                    android:layout_margin="12dp"
-                    app:cardBackgroundColor="@color/glass_pill_fill"
-                    app:cardCornerRadius="14dp"
-                    app:cardElevation="2dp"
-                    app:strokeColor="@color/glass_pill_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_gravity="top"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="10dp">
 
-                    <TextView
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="5dp"
-                        android:text="UM Campus Live Map"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-                </com.google.android.material.card.MaterialCardView>
+                        app:cardBackgroundColor="@color/glass_pill_fill"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="2dp"
+                        app:strokeColor="@color/glass_pill_stroke"
+                        app:strokeWidth="1dp">
 
-                <!-- Floating Top-Right Expand Map Pill -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_expand_map"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_gravity="top|end"
-                    android:layout_margin="12dp"
-                    android:backgroundTint="@color/glass_pill_fill"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="11dp"
-                    android:text="Expand Map ⤢"
-                    android:textAllCaps="false"
-                    android:textColor="?attr/colorPrimary"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="15dp"
-                    app:elevation="2dp"
-                    app:strokeColor="@color/glass_pill_stroke"
-                    app:strokeWidth="1dp" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="5dp"
+                            android:text="UM Live Map"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_expand_map"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="@color/glass_pill_fill"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="Expand ⤢"
+                        android:textAllCaps="false"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="15dp"
+                        app:elevation="2dp"
+                        app:strokeColor="@color/glass_pill_stroke"
+                        app:strokeWidth="1dp" />
+                </LinearLayout>
 
                 <!-- Floating Live Legend & Health Summary Pill -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|start"
-                    android:layout_margin="12dp"
+                    android:layout_margin="10dp"
                     app:cardBackgroundColor="@color/glass_pill_fill"
                     app:cardCornerRadius="14dp"
                     app:cardElevation="2dp"
@@ -377,11 +481,13 @@
                         android:id="@+id/tv_map_status_pill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingHorizontal="12dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:paddingHorizontal="10dp"
                         android:paddingVertical="5dp"
-                        android:text="Tap any zone pin or Expand Map"
+                        android:text="Tap any zone pin or Expand"
                         android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
                         android:textStyle="bold" />
                 </com.google.android.material.card.MaterialCardView>
             </FrameLayout>
@@ -418,6 +524,7 @@
 
         <!-- Single-Column Apple Inset-Grouped Facility List Card -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_facilities_list"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
@@ -428,11 +535,40 @@
             app:strokeWidth="1dp">
 
             <LinearLayout
-                android:id="@+id/ll_facilities_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingVertical="4dp" />
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/ll_facilities_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingVertical="4dp" />
+
+                <View
+                    android:id="@+id/divider_facilities_toggle"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginHorizontal="16dp"
+                    android:background="?attr/colorOutline"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_toggle_facilities"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Show All Zones ⌄"
+                    android:textAllCaps="false"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    app:cornerRadius="0dp" />
+            </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Preserved Legacy Facility Card IDs (hidden, bound dynamically above) -->

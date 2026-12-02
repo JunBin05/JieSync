@@ -150,7 +150,19 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
 
         // Open Apple Floating Bottom Sheets
         View.OnClickListener openXpGuide = v -> showOverlaySheet(
-                R.layout.dialog_xp_guide, R.id.btn_close_xp_sheet, "jiesync_xp_sheet", null);
+                R.layout.dialog_xp_guide, R.id.btn_close_xp_sheet, "jiesync_xp_sheet",
+                sheet -> {
+                    TextView tvNext = sheet.findViewById(R.id.tv_xp_guide_next_tier);
+                    UserProfile u = DataManager.getInstance().getCurrentUser();
+                    if (tvNext != null && u != null) {
+                        if (u.getTotalXp() >= 1000) {
+                            tvNext.setText("Current Tier: " + u.getRankTitle() + " (" + u.getTotalXp() + " XP • Top SDG 6 tier unlocked)");
+                        } else {
+                            tvNext.setText("Next Tier: " + u.getNextTierName() + " unlocks at "
+                                    + u.getNextTierTargetXp() + " XP (" + u.getXpToNextLabel() + ")");
+                        }
+                    }
+                });
         if (btnInfo != null) btnInfo.setOnClickListener(openXpGuide);
         if (xpProgressContainer != null) xpProgressContainer.setOnClickListener(openXpGuide);
 
@@ -317,13 +329,21 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
         int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
 
+        LinearLayout rowWrapper = new LinearLayout(requireContext());
+        rowWrapper.setOrientation(LinearLayout.VERTICAL);
+        rowWrapper.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rowWrapper.setClickable(true);
+        rowWrapper.setFocusable(true);
+        rowWrapper.setOnClickListener(v -> ReportTrackerSheet.show(this, sub.getId()));
+
         RelativeLayout header = new RelativeLayout(requireContext());
         header.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView tvStatus = new TextView(requireContext());
         tvStatus.setId(View.generateViewId());
-        tvStatus.setText(sub.getDisplayStatus());
+        tvStatus.setText(sub.getDisplayStatus() + " ›");
         tvStatus.setTextSize(11f);
         tvStatus.setTypeface(null, Typeface.BOLD);
         tvStatus.setTextColor(resolveStatusColor(sub.getStatus()));
@@ -345,7 +365,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         titleLp.setMarginEnd(dp(10));
         header.addView(tvTitle, titleLp);
 
-        parent.addView(header);
+        rowWrapper.addView(header);
 
         StringBuilder meta = new StringBuilder(sub.getTimestamp());
         meta.append(" • +").append(sub.getXpEarned()).append(" XP");
@@ -360,7 +380,9 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = dp(2);
-        parent.addView(tvMeta, metaLp);
+        rowWrapper.addView(tvMeta, metaLp);
+
+        parent.addView(rowWrapper);
 
         if (withDivider) {
             View divider = new View(requireContext());
@@ -453,10 +475,11 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         int waterInt = (int) Math.round(user.getWaterSavedLiters());
 
         String title, subtitle, reward, progressText;
-        int iconRes, tintColor, bgColor, current, target;
+        int iconRes, tintColor, bgColor, current, target, bonusXp;
         if (badgeIndex == 0) {
             title = "First Drop";
             subtitle = "Submit your very first UM restroom report to kick-start campus water conservation.";
+            bonusXp = 25;
             reward = "+25 Bonus XP Badge";
             iconRes = R.drawable.ic_badge_water;
             tintColor = ContextCompat.getColor(requireContext(), R.color.emerald_green);
@@ -467,6 +490,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         } else if (badgeIndex == 1) {
             title = "Quick Reporter";
             subtitle = "Flag 5 UM restroom issues so JPPHB contractors can resolve leaks before water is wasted.";
+            bonusXp = 50;
             reward = "+50 Bonus XP Badge";
             iconRes = R.drawable.ic_badge_bolt;
             tintColor = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
@@ -477,6 +501,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         } else {
             title = "Water Saver";
             subtitle = "Help prevent 500 L+ of clean water loss across Universiti Malaya hostels and faculties.";
+            bonusXp = 100;
             reward = "+100 Bonus XP Badge";
             iconRes = R.drawable.ic_badge_verified;
             tintColor = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
@@ -561,14 +586,14 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
 
         TextView tvReward = new TextView(requireContext());
         boolean earned = current >= target;
-        tvReward.setText(earned ? "Unlocked • " + reward : reward);
+        tvReward.setText(earned ? "Unlocked • " + reward + " Awarded ✓" : reward + " • One-time unlock bonus");
         tvReward.setTextColor(tintColor);
         tvReward.setTextSize(12.5f);
         tvReward.setTypeface(null, Typeface.BOLD);
         sheet.addView(tvReward);
 
         TextView tvDesc = new TextView(requireContext());
-        tvDesc.setText(subtitle);
+        tvDesc.setText(subtitle + "\n\nUnlocking this badge awards +" + bonusXp + " bonus XP once to your account.");
         tvDesc.setGravity(Gravity.CENTER);
         tvDesc.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
         tvDesc.setTextSize(13f);
@@ -651,10 +676,10 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         int waterInt = (int) Math.round(user.getWaterSavedLiters());
 
         Object[][] milestones = new Object[][]{
-                {"First Report", "Submit your first UM restroom report", reports, 1, reports + " / 1 report"},
-                {"Quick Reporter", "Submit 10+ AI-triaged restroom reports", reports, 10, reports + " / 10 reports"},
-                {"Water Saver", "Save 1,000 L+ of clean campus water", waterInt, 1000, WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 1.0 kL"},
-                {"Fix Verifier", "Confirm 15+ completed JPPHB repairs", verifs, 15, verifs + " / 15 verified"},
+                {"First Drop", "Submit your first UM restroom report", reports, 1, reports + " / 1 report"},
+                {"Quick Reporter", "Submit 5+ AI-triaged restroom reports", reports, 5, reports + " / 5 reports"},
+                {"Water Saver", "Save 500 L+ of clean campus water", waterInt, 500, WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 500 L"},
+                {"Fix Verifier", "Confirm 5+ completed JPPHB repairs", verifs, 5, verifs + " / 5 verified"},
                 {"Eco Champion Tier", "Reach 500 XP in community impact", xp, 500, xp + " / 500 XP"},
                 {"Campus Water Hero", "Prevent 2,500 L of campus water waste", waterInt, 2500, WaterSavingsCalculator.formatWaterSaved(waterInt) + " / 2.5 kL"}
         };
@@ -845,10 +870,15 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
             TextView tvXp = rowView.findViewById(R.id.tv_row_xp);
 
             int rankNum = entry.getRank();
+            boolean isGroupScope = "HOSTEL".equals(activeScope) || "FACULTY".equals(activeScope);
             tvBadge.setText(String.valueOf(rankNum));
             tvName.setText(entry.getName());
-            tvSub.setText(entry.getSubtitle());
-            tvXp.setText(entry.getXp() + " XP");
+            tvSub.setText(isGroupScope
+                    ? "Avg XP / active resident • " + entry.getSubtitle()
+                    : entry.getSubtitle());
+            tvXp.setText(isGroupScope
+                    ? entry.getXp() + " avg XP"
+                    : entry.getXp() + " XP");
 
             if (entry.isCurrentUser()) {
                 rowCard.setCardBackgroundColor(highlightBg);

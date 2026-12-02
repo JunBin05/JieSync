@@ -1,6 +1,7 @@
 package my.edu.um.jiesync.data;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.List;
 
@@ -48,10 +49,37 @@ public interface TicketRepository {
                        @NonNull String staffUid, @NonNull String staffName, @NonNull Callback callback);
 
     /**
+     * FR4.2: moves a ticket one step forward with explicit admin override flag for ownership checks.
+     */
+    void advanceStatus(@NonNull String ticketId, @NonNull TicketStatus expectedStatus,
+                       @NonNull String staffUid, @NonNull String staffName, boolean isAdmin,
+                       @NonNull Callback callback);
+
+    /**
      * FR4.2: uploads the proof-of-repair photo and moves the ticket IN_REPAIR -> PENDING_VERIFICATION.
      */
     void completeWithProof(@NonNull String ticketId, @NonNull byte[] jpegBytes,
                            @NonNull String staffUid, @NonNull String staffName, @NonNull Callback callback);
+
+    /**
+     * FR4.2: uploads proof-of-repair photo with optional contractor note and ownership enforcement.
+     */
+    void completeWithProof(@NonNull String ticketId, @NonNull byte[] jpegBytes,
+                           @NonNull String staffUid, @NonNull String staffName,
+                           @Nullable String contractorNote, boolean isAdmin, @NonNull Callback callback);
+
+    /**
+     * Releases a DISPATCHED ticket back to REPORTED and clears assigned staff.
+     */
+    void releaseTicket(@NonNull String ticketId, @NonNull String staffUid, boolean isAdmin,
+                       @NonNull Callback callback);
+
+    /**
+     * Dismisses an invalid/duplicate/false-alarm ticket directly to RESOLVED (DISMISSED_INVALID).
+     */
+    void dismissInvalidTicket(@NonNull String ticketId, @NonNull String staffUid,
+                              @NonNull String staffName, @NonNull String reason,
+                              @NonNull Callback callback);
 
     /** Testing helper: inserts {@link SampleTickets} reported by {@code reporterUid}. */
     void addSampleTickets(@NonNull String reporterUid, @NonNull Callback callback);

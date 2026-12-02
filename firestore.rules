@@ -1,0 +1,119 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? userDoc().data.get('role', 'STUDENT')
+        : 'STUDENT';
+    }
+
+    function isStaff() {
+      return isSignedIn() && (userRole() == 'STAFF' || userRole() == 'ADMIN');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'ADMIN';
+    }
+
+    function isStaffTransition() {
+      let isOwnerOrAdmin = isAdmin()
+        || resource.data.get('assignedStaffUid', '') == ''
+        || resource.data.get('assignedStaffUid', '') == request.auth.uid;
+      return isStaff() && (
+        (resource.data.status == 'REPORTED' && request.resource.data.status == 'DISPATCHED') ||
+        (resource.data.status == 'DISPATCHED' && request.resource.data.status in ['IN_REPAIR', 'REPORTED'] && isOwnerOrAdmin) ||
+        (resource.data.status == 'IN_REPAIR' && request.resource.data.status == 'PENDING_VERIFICATION' && isOwnerOrAdmin) ||
+        (resource.data.status != 'RESOLVED' && request.resource.data.status == 'RESOLVED' && request.resource.data.get('resolutionType', '') == 'DISMISSED_INVALID')
+      );
+    }
+
+    function isResidentUpvote() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.status != 'RESOLVED'
+        && request.resource.data.status == resource.data.status
+        && changed.hasOnly(['upvoterUids', 'upvoteCount', 'updatedAt', 'photoUrls', 'photoUrl'])
+        && changed.hasAll(['upvoterUids', 'upvoteCount'])
+        && request.auth.uid in request.resource.data.upvoterUids
+        && !(request.auth.uid in resource.data.get('upvoterUids', []))
+        && request.resource.data.upvoteCount == resource.data.get('upvoteCount', 0) + 1;
+    }
+
+    function isResidentVerification() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.status == 'PENDING_VERIFICATION'
+        && request.auth.uid != resource.data.get('assignedStaffUid', '')
+        && (
+          (
+            changed.hasOnly(['status', 'verifierUids', 'updatedAt', 'statusHistory', 'resolutionType', 'resolvedAt', 'estimatedWaterSavedLiters'])
+            && request.auth.uid in request.resource.data.verifierUids
+            && !(request.auth.uid in resource.data.get('verifierUids', []))
+            && (
+              request.resource.data.status == 'PENDING_VERIFICATION' ||
+              (
+                request.resource.data.status == 'RESOLVED'
+                && request.resource.data.get('resolutionType', '') == 'VERIFIED_FIX'
+                && (
+                  request.auth.uid == resource.data.get('reporterUid', '') ||
+                  request.resource.data.verifierUids.size() >= resource.data.get('requiredConfirmations', 2)
+                )
+              )
+            )
+          ) ||
+          (
+            changed.hasOnly(['status', 'verifierUids', 'updatedAt', 'urgentDispatch', 'reopenCount', 'statusHistory'])
+            && request.resource.data.status == 'REPORTED'
+            && request.resource.data.urgentDispatch == true
+          )
+        );
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.get('role', 'STUDENT') == 'STUDENT'
+        && request.resource.data.get('xp', 0) == 0;
+      allow update: if isSignedIn() && (
+        (
+          request.auth.uid == uid
+          && request.resource.data.get('role', resource.data.get('role', 'STUDENT')) == resource.data.get('role', 'STUDENT')
+        ) ||
+        (
+          isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && request.resource.data.role in ['STUDENT', 'STAFF', 'ADMIN']
+        ) ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['waterSavedLiters'])
+          && request.resource.data.waterSavedLiters > resource.data.get('waterSavedLiters', 0)
+          && request.resource.data.waterSavedLiters <= resource.data.get('waterSavedLiters', 0) + 5000
+        )
+      );
+    }
+
+    match /pushTokens/{uid} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /tickets/{ticketId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.status == 'REPORTED';
+      allow update: if isSignedIn() && (
+        isStaffTransition() ||
+        isResidentUpvote() ||
+        isResidentVerification()
+      );
+    }
+  }
+}

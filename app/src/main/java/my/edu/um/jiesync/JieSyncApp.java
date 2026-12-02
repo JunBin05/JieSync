@@ -8,6 +8,7 @@ import com.google.firebase.auth.FirebaseUser;
 import my.edu.um.jiesync.notifications.NotificationHelper;
 import my.edu.um.jiesync.notifications.PushTokenManager;
 import my.edu.um.jiesync.notifications.TicketStatusWatcher;
+import my.edu.um.jiesync.util.OfflineReportQueue;
 
 /**
  * App-wide setup for FR4.3 push notifications. Hooks into Firebase sign-in/sign-out so no
@@ -20,6 +21,7 @@ public class JieSyncApp extends Application {
     public void onCreate() {
         super.onCreate();
         NotificationHelper.createChannels(this);
+        OfflineReportQueue.registerGlobalAutoSync(this);
 
         FirebaseAuth.getInstance().addAuthStateListener(auth -> {
             FirebaseUser user = auth.getCurrentUser();

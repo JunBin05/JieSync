@@ -13,8 +13,6 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -27,6 +25,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
@@ -43,38 +42,36 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import my.edu.um.jiesync.BuildConfig;
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
 import my.edu.um.jiesync.ai.AiTriageService;
 import my.edu.um.jiesync.data.DataManager;
+import my.edu.um.jiesync.data.Ticket;
+import my.edu.um.jiesync.model.CampusDirectory;
+import my.edu.um.jiesync.model.UserProfile;
+import my.edu.um.jiesync.util.DoorQrCodec;
+import my.edu.um.jiesync.util.OfflineReportQueue;
+import com.journeyapps.barcodescanner.ScanContract;
+import com.journeyapps.barcodescanner.ScanOptions;
 
 public class ReportIncidentScreen extends Fragment {
 
     private static final String ARG_PRESELECTED_BUILDING = "preselected_building";
-    private static final String PREFS_NAME = "jiesync_offline_drafts";
-    private static final String KEY_HAS_DRAFT = "has_draft";
-    private static final String KEY_BUILDING = "building";
-    private static final String KEY_BLOCK = "block";
-    private static final String KEY_FLOOR = "floor";
-    private static final String KEY_STALL = "stall";
-    private static final String KEY_FAULT_INDEX = "fault_index";
-    private static final String KEY_CUSTOM_ISSUE = "custom_issue";
-    private static final String KEY_PHOTO_COUNT = "photo_count";
-    private static final String KEY_NOTES = "notes";
+    private static final String PREFS_LOCATION = "jiesync_report_location_prefs";
+    private static final String KEY_LAST_BLOCK_PREFIX = "last_block_";
+    private static final String KEY_LAST_FLOOR_PREFIX = "last_floor_";
 
     private static final int MAX_PHOTOS = 3;
     private static final int FAULT_OTHER_INDEX = 4;
 
-    private static final String[] BUILDINGS = {"KK10", "KK12", "KK8", "KK7", "KK6", "KK4", "KK1", "FSKTM", "Faculty of Engineering", "Faculty of Science", "DTC", "Main Library"};
-    private static final String[] BLOCKS = {"Block A", "Block B", "Block C", "Block D"};
-    private static final String[] FLOORS = {"Ground Floor", "Level 1", "Level 2", "Level 3"};
-    private static final String[] STALLS = {"Male Stall 1", "Male Stall 2", "Male Stall 3", "Female Stall 1", "Female Stall 2", "OKU Restroom"};
-    private static final String[] PHOTO_SOURCES = {"Take Photo with Camera", "Choose Photo from Gallery", "Use Sample Leak Photo"};
-    private static final String[] QR_PRESETS = {
-            "KK10 • Block B • Ground Floor • Male Stall 2",
-            "FSKTM • Block A • Level 1 • Female Stall 1",
-            "Faculty of Engineering • Block E • Level 2 • Male Stall 1",
-            "KK12 • Block A • Level 2 • Male Stall 4"
+    public static final String[] BUILDINGS = CampusDirectory.getReportableBuildingNames();
+    public static final String[] BLOCKS = {"Block A", "Block B", "Block C", "Block D", "Block E", "Main Wing", "East Wing", "West Wing"};
+    public static final String[] FLOORS = {"Ground Floor", "Level 1", "Level 2", "Level 3", "Level 4"};
+    public static final String[] CUBICLES = {
+            "Male Cubicle 1", "Male Cubicle 2", "Male Cubicle 3",
+            "Female Cubicle 1", "Female Cubicle 2", "Female Cubicle 3",
+            "OKU Restroom", "Washbasin / Sink Area", "Water Dispenser Unit"
     };
 
     public static ReportIncidentScreen newInstance(@Nullable String preselectedBuilding) {
@@ -94,6 +91,12 @@ public class ReportIncidentScreen extends Fragment {
     private int selectedFaultIndex = 0;
     private int attachedPhotoCount = 0;
     private boolean hasVoiceAttached = false;
+    private boolean isAiAnalyzing = false;
+    private boolean hasCompletedAiTriage = false;
+    private int aiRequestToken = 0;
+    private String activeSeverity = "MEDIUM";
+    private int activeSeverityScore = 3;
+    private boolean activeUrgentDispatch = false;
     private final List<Uri> capturedPhotoUris = new ArrayList<>();
     private Uri pendingCameraUri = null;
     private boolean replacingPrimaryPhoto = false;
@@ -120,15 +123,49 @@ public class ReportIncidentScreen extends Fragment {
     private final ActivityResultLauncher<Intent> voiceInputLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), this::handleVoiceResult);
 
+    private final ActivityResultLauncher<ScanOptions> qrScanLauncher =
+            registerForActivityResult(new ScanContract(), result -> {
+                if (!isAdded()) return;
+                if (result == null || result.getContents() == null) {
+                    GlassBanner.show(getActivity(), "QR scan cancelled");
+                    return;
+                }
+                DoorQrCodec.ParsedDoorQr parsed = DoorQrCodec.parse(result.getContents());
+                if (parsed == null) {
+                    GlassBanner.show(getActivity(), "Not a UM JieSync Door QR — generate one from Admin > Door QR");
+                    return;
+                }
+                selectedBuilding = parsed.building;
+                selectedBlock = parsed.block;
+                selectedFloor = parsed.floor;
+                selectedStall = null; // Entrance QR prefills Building/Block/Floor; student picks specific Cubicle/Sink
+                saveLastLocationPart(selectedBuilding, KEY_LAST_BLOCK_PREFIX, selectedBlock);
+                saveLastLocationPart(selectedBuilding, KEY_LAST_FLOOR_PREFIX, selectedFloor);
+                updateLocationViews(true);
+                GlassBanner.show(getActivity(), "Door QR Scanned (" + parsed.getDisplaySummary() + ") • Now pick Cubicle / Sink");
+            });
+
     private String lastAiConfidenceLabel = "";
+    private boolean hasValidFacilityPhoto = true;
 
     private TextView tvLocationSource;
     private TextView tvFacilityName;
     private TextView tvFacilityDetail;
     private MaterialButton btnPickBuilding, btnPickBlock, btnPickFloor, btnPickStall;
 
+    private View cardDuplicateGuard;
+    private TextView tvDuplicateTicketInfo;
+    private MaterialButton btnUpvoteDuplicate;
+
     private ImageView ivIncidentPhoto;
     private View containerCameraPrompt;
+    private View overlayPhotoAnalyzing;
+    private View cardAiLoading;
+    private View cardAiRejection;
+    private TextView tvAiRejectionReason;
+    private MaterialButton btnRetakeRejected;
+    private MaterialButton btnPickGallery;
+    private MaterialButton btnSamplePhoto;
     private TextView tvAiPrediction;
     private View badgeRetakePhoto;
     private View scrollPhotoStrip;
@@ -150,9 +187,6 @@ public class ReportIncidentScreen extends Fragment {
     private TextView tvDraftSummary;
     private Button btnSubmit;
 
-    private ConnectivityManager connectivityManager;
-    private ConnectivityManager.NetworkCallback networkCallback;
-
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -166,10 +200,20 @@ public class ReportIncidentScreen extends Fragment {
         btnPickFloor = view.findViewById(R.id.btn_pick_floor);
         btnPickStall = view.findViewById(R.id.btn_pick_stall);
         View btnScanQr = view.findViewById(R.id.btn_scan_qr);
+        cardDuplicateGuard = view.findViewById(R.id.card_duplicate_guard);
+        tvDuplicateTicketInfo = view.findViewById(R.id.tv_duplicate_ticket_info);
+        btnUpvoteDuplicate = view.findViewById(R.id.btn_upvote_duplicate);
 
         View cardPhoto = view.findViewById(R.id.card_photo_viewport);
         ivIncidentPhoto = view.findViewById(R.id.iv_incident_photo);
         containerCameraPrompt = view.findViewById(R.id.container_camera_prompt);
+        overlayPhotoAnalyzing = view.findViewById(R.id.overlay_photo_analyzing);
+        cardAiLoading = view.findViewById(R.id.card_ai_loading);
+        cardAiRejection = view.findViewById(R.id.card_ai_rejection);
+        tvAiRejectionReason = view.findViewById(R.id.tv_ai_rejection_reason);
+        btnRetakeRejected = view.findViewById(R.id.btn_retake_rejected);
+        btnPickGallery = view.findViewById(R.id.btn_pick_gallery);
+        btnSamplePhoto = view.findViewById(R.id.btn_sample_photo);
         tvAiPrediction = view.findViewById(R.id.tv_ai_prediction);
         badgeRetakePhoto = view.findViewById(R.id.badge_retake_photo);
         scrollPhotoStrip = view.findViewById(R.id.scroll_photo_strip);
@@ -208,57 +252,72 @@ public class ReportIncidentScreen extends Fragment {
             }
         }
 
-        // Location pickers (FR2.1)
+        // Location pickers (FR2.1 — backed by CampusDirectory)
         if (btnPickBuilding != null) {
             btnPickBuilding.setOnClickListener(v -> showLocationPicker("Select Building / KK", BUILDINGS, selectedBuilding, val -> {
                 selectedBuilding = val;
+                applyBuildingDefaults(val, true);
                 updateLocationViews(false);
             }));
         }
         if (btnPickBlock != null) {
-            btnPickBlock.setOnClickListener(v -> showLocationPicker("Select Block", BLOCKS, selectedBlock, val -> {
+            btnPickBlock.setOnClickListener(v -> showLocationPicker("Select Block", CampusDirectory.getBlocksFor(selectedBuilding), selectedBlock, val -> {
                 selectedBlock = val;
+                saveLastLocationPart(selectedBuilding, KEY_LAST_BLOCK_PREFIX, val);
                 updateLocationViews(false);
             }));
         }
         if (btnPickFloor != null) {
-            btnPickFloor.setOnClickListener(v -> showLocationPicker("Select Floor", FLOORS, selectedFloor, val -> {
+            btnPickFloor.setOnClickListener(v -> showLocationPicker("Select Floor", CampusDirectory.getFloorsFor(selectedBuilding), selectedFloor, val -> {
                 selectedFloor = val;
+                saveLastLocationPart(selectedBuilding, KEY_LAST_FLOOR_PREFIX, val);
                 updateLocationViews(false);
             }));
         }
         if (btnPickStall != null) {
-            btnPickStall.setOnClickListener(v -> showLocationPicker("Select Restroom / Stall", STALLS, selectedStall, val -> {
+            btnPickStall.setOnClickListener(v -> showLocationPicker("Select Cubicle / Fixture", CUBICLES, selectedStall, val -> {
                 selectedStall = val;
                 updateLocationViews(false);
             }));
         }
 
-        // 1-Tap Door QR Scan Sheet (FR2.1)
+        // Real Camera Door QR Scanner (FR2.1)
         if (btnScanQr != null) {
             UiMotion.attachSpringPress(btnScanQr);
-            btnScanQr.setOnClickListener(v -> showLocationPicker(
-                    "Scan Door QR Sticker",
-                    QR_PRESETS,
-                    null,
-                    choice -> {
-                        String[] parts = choice.split(" • ");
-                        if (parts.length == 4) {
-                            selectedBuilding = parts[0];
-                            selectedBlock = parts[1];
-                            selectedFloor = parts[2];
-                            selectedStall = parts[3];
-                            updateLocationViews(true);
-                            GlassBanner.show(getActivity(), "Door QR Scanned • " + choice);
-                        }
-                    }
-            ));
+            btnScanQr.setOnClickListener(v -> launchDoorQrScanner());
         }
 
-        // Step 2: Capture / Pick Photo -> Auto-Run AI Triage (FR2.2 + FR3.1-3.3)
+        // Step 2: 1-Tap Camera Capture -> Auto-Run AI Triage (FR2.2 + FR3.1-3.3)
         if (cardPhoto != null) {
             UiMotion.attachSpringPress(cardPhoto);
-            cardPhoto.setOnClickListener(v -> openPhotoSourcePicker(attachedPhotoCount > 0));
+            cardPhoto.setOnClickListener(v -> {
+                replacingPrimaryPhoto = attachedPhotoCount > 0;
+                launchCameraCapture();
+            });
+        }
+        if (btnPickGallery != null) {
+            UiMotion.attachSpringPress(btnPickGallery);
+            btnPickGallery.setOnClickListener(v -> {
+                replacingPrimaryPhoto = false;
+                pickGalleryLauncher.launch("image/*");
+            });
+        }
+        if (btnSamplePhoto != null) {
+            btnSamplePhoto.setVisibility(BuildConfig.DEBUG ? View.VISIBLE : View.GONE);
+            if (BuildConfig.DEBUG) {
+                UiMotion.attachSpringPress(btnSamplePhoto);
+                btnSamplePhoto.setOnClickListener(v -> {
+                    replacingPrimaryPhoto = false;
+                    onPhotoAcquired(null);
+                });
+            }
+        }
+        if (btnRetakeRejected != null) {
+            UiMotion.attachSpringPress(btnRetakeRejected);
+            btnRetakeRejected.setOnClickListener(v -> {
+                replacingPrimaryPhoto = true;
+                launchCameraCapture();
+            });
         }
 
         // Real Android Speech-to-Text Voice Note (FR2.2)
@@ -280,8 +339,21 @@ public class ReportIncidentScreen extends Fragment {
         if (getArguments() != null && selectedBuilding == null) {
             String pre = getArguments().getString(ARG_PRESELECTED_BUILDING, null);
             if (pre != null && !pre.isEmpty()) {
-                selectedBuilding = pre;
+                selectedBuilding = CampusDirectory.tagToBuildingName(pre);
             }
+        }
+        if (selectedBuilding == null) {
+            UserProfile currentUser = DataManager.getInstance().getCurrentUser();
+            if (currentUser != null && currentUser.getDefaultZone() != null
+                    && !currentUser.getDefaultZone().trim().isEmpty()) {
+                String mapped = CampusDirectory.tagToBuildingName(currentUser.getDefaultZone());
+                if (!mapped.isEmpty()) {
+                    selectedBuilding = mapped;
+                }
+            }
+        }
+        if (selectedBuilding != null) {
+            applyBuildingDefaults(selectedBuilding, false);
         }
 
         updateLocationViews(false);
@@ -294,22 +366,30 @@ public class ReportIncidentScreen extends Fragment {
     @Override
     public void onStart() {
         super.onStart();
-        registerAutoSyncNetworkCallback();
+        OfflineReportQueue.registerGlobalAutoSync(requireContext());
+        refreshOfflineDraftBanner();
     }
 
     @Override
     public void onStop() {
         super.onStop();
-        unregisterAutoSyncNetworkCallback();
     }
 
     private void handleSubmitClick() {
         if (!isLocationComplete()) {
-            GlassBanner.show(getActivity(), "Select Building, Block, Floor & Stall (or Scan QR) first");
+            GlassBanner.show(getActivity(), "Select Building, Block, Floor & Cubicle (or Scan Door QR) first");
             return;
         }
-        if (attachedPhotoCount <= 0) {
+        if (isAiAnalyzing) {
+            GlassBanner.show(getActivity(), "Please wait — Gemini AI is still analyzing your photo");
+            return;
+        }
+        if (attachedPhotoCount <= 0 || !hasCompletedAiTriage) {
             GlassBanner.show(getActivity(), "Tap the camera above so AI can classify severity");
+            return;
+        }
+        if (!hasValidFacilityPhoto) {
+            GlassBanner.show(getActivity(), "Please retake a clear photo of the restroom or water dispenser");
             return;
         }
         if (selectedFaultIndex == FAULT_OTHER_INDEX) {
@@ -322,20 +402,36 @@ public class ReportIncidentScreen extends Fragment {
             }
         }
 
-        if (!isOnline()) {
-            // FR2.3: Seamless automatic offline draft queueing when no internet connectivity
-            saveOfflineDraft();
-            GlassBanner.show(getActivity(), "No internet • Saved offline & will auto-sync");
-            return;
-        }
-
         String issueTag = resolveSelectedIssueTag();
         String notes = (etIncidentNotes != null && etIncidentNotes.getText() != null)
                 ? etIncidentNotes.getText().toString().trim()
                 : "";
-        String severity = resolveSeverityForFault(selectedFaultIndex);
-        int severityScore = resolveSeverityScoreForFault(selectedFaultIndex);
-        boolean urgent = (severityScore >= 5);
+        String severity = activeSeverity;
+        int severityScore = activeSeverityScore;
+        boolean urgent = activeUrgentDispatch;
+        List<Uri> realPhotoUris = collectRealPhotoUris();
+
+        if (!isOnline()) {
+            // FR2.3: Seamless automatic multi-draft offline queueing when no internet connectivity
+            OfflineReportQueue.enqueue(
+                    requireContext(),
+                    selectedBuilding != null ? selectedBuilding : "UM Campus",
+                    selectedBlock != null ? selectedBlock : "",
+                    selectedFloor != null ? selectedFloor : "",
+                    selectedStall != null ? selectedStall : "",
+                    selectedFaultIndex,
+                    issueTag,
+                    notes,
+                    severity,
+                    severityScore,
+                    urgent,
+                    realPhotoUris
+            );
+            refreshOfflineDraftBanner();
+            int pending = OfflineReportQueue.getPendingCount(requireContext());
+            GlassBanner.show(getActivity(), "No internet • Queued offline (" + pending + " pending) & will auto-sync");
+            return;
+        }
 
         if (btnSubmit != null) {
             btnSubmit.setEnabled(false);
@@ -353,7 +449,7 @@ public class ReportIncidentScreen extends Fragment {
                 severity,
                 severityScore,
                 urgent,
-                findFirstRealPhotoUri(),
+                realPhotoUris,
                 new DataManager.OnSubmitCallback() {
                     @Override
                     public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
@@ -362,11 +458,10 @@ public class ReportIncidentScreen extends Fragment {
                             btnSubmit.setEnabled(true);
                             btnSubmit.setAlpha(1f);
                         }
-                        clearOfflineDraft();
                         GlassBanner.show(getActivity(), "Report Dispatched (" + attachedPhotoCount + " photo"
                                 + (attachedPhotoCount > 1 ? "s" : "") + ") • +" + xpAwarded + " XP");
                         if (getActivity() instanceof MainActivity) {
-                            ((MainActivity) getActivity()).loadFragment(new HeatmapScreen());
+                            ((MainActivity) getActivity()).loadFragment(new HeatmapScreen(), false);
                         }
                     }
 
@@ -377,8 +472,23 @@ public class ReportIncidentScreen extends Fragment {
                             btnSubmit.setEnabled(true);
                             btnSubmit.setAlpha(1f);
                         }
-                        saveOfflineDraft();
-                        GlassBanner.show(getActivity(), "Queued offline • " + errorMessage);
+                        OfflineReportQueue.enqueue(
+                                requireContext(),
+                                selectedBuilding != null ? selectedBuilding : "UM Campus",
+                                selectedBlock != null ? selectedBlock : "",
+                                selectedFloor != null ? selectedFloor : "",
+                                selectedStall != null ? selectedStall : "",
+                                selectedFaultIndex,
+                                issueTag,
+                                notes,
+                                severity,
+                                severityScore,
+                                urgent,
+                                realPhotoUris
+                        );
+                        refreshOfflineDraftBanner();
+                        int pending = OfflineReportQueue.getPendingCount(requireContext());
+                        GlassBanner.show(getActivity(), "Queued offline (" + pending + " pending) • " + errorMessage);
                     }
                 }
         );
@@ -410,6 +520,17 @@ public class ReportIncidentScreen extends Fragment {
         return 3;
     }
 
+    @NonNull
+    private List<Uri> collectRealPhotoUris() {
+        List<Uri> uris = new ArrayList<>();
+        for (Uri uri : capturedPhotoUris) {
+            if (uri != null && uris.size() < MAX_PHOTOS) {
+                uris.add(uri);
+            }
+        }
+        return uris;
+    }
+
     @Nullable
     private Uri findFirstRealPhotoUri() {
         for (Uri uri : capturedPhotoUris) {
@@ -418,17 +539,15 @@ public class ReportIncidentScreen extends Fragment {
         return null;
     }
 
-    private void openPhotoSourcePicker(boolean replacePrimary) {
-        replacingPrimaryPhoto = replacePrimary;
-        showLocationPicker("Attach Incident Photo", PHOTO_SOURCES, null, choice -> {
-            if ("Take Photo with Camera".equals(choice)) {
-                launchCameraCapture();
-            } else if ("Choose Photo from Gallery".equals(choice)) {
-                pickGalleryLauncher.launch("image/*");
-            } else {
-                onPhotoAcquired(null); // Demo sample art
-            }
-        });
+    private void launchDoorQrScanner() {
+        if (!isAdded()) return;
+        ScanOptions options = new ScanOptions();
+        options.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
+        options.setPrompt("Point camera at a UM JieSync Door QR sticker");
+        options.setBeepEnabled(true);
+        options.setOrientationLocked(true);
+        options.setCaptureActivity(PortraitCaptureActivity.class);
+        qrScanLauncher.launch(options);
     }
 
     private void launchCameraCapture() {
@@ -496,36 +615,144 @@ public class ReportIncidentScreen extends Fragment {
     }
 
     private void runAiPhotoCaptureAndTriage() {
-        if (tvAiPrediction != null) {
-            tvAiPrediction.setText("Analyzing photo with AI Vision...");
-        }
         if (capturedPhotoUris.isEmpty()) {
             capturedPhotoUris.add(null);
         }
         attachedPhotoCount = capturedPhotoUris.size();
+        isAiAnalyzing = true;
+        hasCompletedAiTriage = false;
+        final int token = ++aiRequestToken;
+
+        // Show captured photo + loading animation; keep triage results hidden until AI actually finishes
         showCapturedPhotoUi();
+        setAiLoadingState(true);
 
         String loc = isLocationComplete()
                 ? selectedBuilding + " " + selectedBlock + " (" + selectedFloor + ", " + selectedStall + ")"
-                : (selectedBuilding != null ? selectedBuilding : "the selected UM restroom");
+                : (selectedBuilding != null
+                        ? selectedBuilding + (selectedBlock != null ? " " + selectedBlock : "") + (selectedFloor != null ? " (" + selectedFloor + ")" : "")
+                        : "the selected UM restroom");
 
         AiTriageService.analyzeRestroomPhoto(
                 requireContext(),
                 findFirstRealPhotoUri(),
                 loc,
                 result -> {
-                    if (!isAdded()) return;
-                    lastAiConfidenceLabel = result.engineLabel + " • " + result.confidencePercent + "% confidence";
-                    applyFaultSelection(result.faultIndex, false);
-                    if (etIncidentNotes != null && result.suggestedNote != null && !result.suggestedNote.isEmpty()) {
-                        etIncidentNotes.setText(result.suggestedNote);
-                    }
-                    if (tvAiPrediction != null) {
-                        tvAiPrediction.setText(lastAiConfidenceLabel);
-                    }
-                    GlassBanner.show(getActivity(), result.engineLabel + " • " + result.issueTag + " (" + result.confidencePercent + "%)");
+                    if (!isAdded() || token != aiRequestToken) return;
+                    isAiAnalyzing = false;
+                    hasCompletedAiTriage = true;
+                    setAiLoadingState(false);
+                    applyAiTriageResult(result);
                 }
         );
+    }
+
+    private void setAiLoadingState(boolean loading) {
+        if (overlayPhotoAnalyzing != null) {
+            overlayPhotoAnalyzing.setVisibility(loading ? View.VISIBLE : View.GONE);
+        }
+        if (cardAiLoading != null) {
+            if (loading) {
+                cardAiLoading.setVisibility(View.VISIBLE);
+                cardAiLoading.setAlpha(0f);
+                cardAiLoading.animate().alpha(1f).setDuration(200).start();
+            } else {
+                cardAiLoading.setVisibility(View.GONE);
+            }
+        }
+        if (loading && sectionAiTriage != null) {
+            sectionAiTriage.setVisibility(View.GONE);
+        }
+        if (loading && cardAiRejection != null) {
+            cardAiRejection.setVisibility(View.GONE);
+        }
+        if (tvPreCaptureHint != null) {
+            tvPreCaptureHint.setVisibility(View.GONE);
+        }
+        if (tvAiPrediction != null && loading) {
+            tvAiPrediction.setText("Analyzing with Gemini AI...");
+        }
+        if (btnSubmit != null) {
+            btnSubmit.setEnabled(!loading);
+            btnSubmit.setAlpha(loading ? 0.65f : 1f);
+            btnSubmit.setText(loading ? "Analyzing photo with AI..." : "Submit Incident (+10 XP)");
+        }
+    }
+
+    private void applyAiTriageResult(@NonNull AiTriageService.AiTriageResult result) {
+        hasValidFacilityPhoto = result.isValidFacilityPhoto;
+        if (!result.isValidFacilityPhoto) {
+            if (sectionAiTriage != null) sectionAiTriage.setVisibility(View.GONE);
+            if (cardAiRejection != null) cardAiRejection.setVisibility(View.VISIBLE);
+            if (tvAiRejectionReason != null) {
+                String reason = (result.rejectionReason != null && !result.rejectionReason.trim().isEmpty())
+                        ? result.rejectionReason.trim()
+                        : "Please retake a clear photo of the restroom or water dispenser issue.";
+                tvAiRejectionReason.setText(reason);
+            }
+            if (tvAiPrediction != null) {
+                tvAiPrediction.setText("Invalid Photo • Retake Required");
+            }
+            if (btnSubmit != null) {
+                btnSubmit.setEnabled(false);
+                btnSubmit.setAlpha(0.55f);
+                btnSubmit.setText("Retake Facility Photo to Submit");
+            }
+            GlassBanner.show(getActivity(), "Photo not recognized as a restroom or water facility");
+            return;
+        }
+
+        if (cardAiRejection != null) cardAiRejection.setVisibility(View.GONE);
+        if (btnSubmit != null) {
+            btnSubmit.setEnabled(true);
+            btnSubmit.setAlpha(1f);
+            btnSubmit.setText("Submit Incident (+10 XP)");
+        }
+
+        lastAiConfidenceLabel = result.engineLabel + " • " + result.confidencePercent + "% confidence";
+        selectedFaultIndex = Math.max(0, Math.min(FAULT_OTHER_INDEX, result.faultIndex));
+        activeSeverity = result.severity;
+        activeSeverityScore = result.severityScore;
+        activeUrgentDispatch = result.urgentDispatch;
+
+        styleCategoryChips(selectedFaultIndex);
+        if (tilCustomIssue != null) {
+            tilCustomIssue.setVisibility(selectedFaultIndex == FAULT_OTHER_INDEX ? View.VISIBLE : View.GONE);
+        }
+        if (selectedFaultIndex == FAULT_OTHER_INDEX && etCustomIssue != null
+                && result.issueTag != null && !result.issueTag.isEmpty()) {
+            etCustomIssue.setText(result.issueTag);
+        }
+
+        bindSeverityCard(result.severity, result.severityScore, result.slaText, result.routingNote);
+
+        // NEVER overwrite user-typed or voice-transcribed notes
+        String existingNotes = (etIncidentNotes != null && etIncidentNotes.getText() != null)
+                ? etIncidentNotes.getText().toString().trim()
+                : "";
+        if (etIncidentNotes != null && existingNotes.isEmpty()
+                && result.suggestedNote != null && !result.suggestedNote.isEmpty()) {
+            etIncidentNotes.setText(result.suggestedNote);
+        }
+        if (tvAiPrediction != null) {
+            tvAiPrediction.setText(lastAiConfidenceLabel);
+        }
+        revealAiTriageSection();
+        GlassBanner.show(getActivity(), result.engineLabel + " • " + result.issueTag
+                + " (" + result.severity + ", " + result.confidencePercent + "%)");
+    }
+
+    private void revealAiTriageSection() {
+        if (sectionAiTriage == null) return;
+        sectionAiTriage.setVisibility(View.VISIBLE);
+        sectionAiTriage.setAlpha(0f);
+        sectionAiTriage.setTranslationY(22f);
+        sectionAiTriage.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(280)
+                .setInterpolator(new DecelerateInterpolator(2.0f))
+                .start();
     }
 
     private void showCapturedPhotoUi() {
@@ -555,21 +782,15 @@ public class ReportIncidentScreen extends Fragment {
         if (scrollPhotoStrip != null) {
             scrollPhotoStrip.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
         }
-        if (sectionAiTriage != null) {
-            if (hasPhotos && sectionAiTriage.getVisibility() != View.VISIBLE) {
-                sectionAiTriage.setVisibility(View.VISIBLE);
-                sectionAiTriage.setAlpha(0f);
-                sectionAiTriage.setTranslationY(18f);
-                sectionAiTriage.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .setDuration(260)
-                        .setInterpolator(new DecelerateInterpolator(2.0f))
-                        .start();
-            } else if (!hasPhotos) {
-                sectionAiTriage.setVisibility(View.GONE);
-                if (tvAiPrediction != null) tvAiPrediction.setText("AI Ready • Tap Camera");
-            }
+        if (!hasPhotos) {
+            isAiAnalyzing = false;
+            hasCompletedAiTriage = false;
+            hasValidFacilityPhoto = true;
+            aiRequestToken++;
+            setAiLoadingState(false);
+            if (sectionAiTriage != null) sectionAiTriage.setVisibility(View.GONE);
+            if (cardAiRejection != null) cardAiRejection.setVisibility(View.GONE);
+            if (tvAiPrediction != null) tvAiPrediction.setText("AI Ready • Tap Camera");
         }
         renderPhotoStrip();
     }
@@ -667,14 +888,15 @@ public class ReportIncidentScreen extends Fragment {
             addCard.addView(tvAdd);
 
             UiMotion.attachSpringPress(addCard);
-            addCard.setOnClickListener(v -> openPhotoSourcePicker(false));
+            addCard.setOnClickListener(v -> {
+                replacingPrimaryPhoto = false;
+                launchCameraCapture();
+            });
             llPhotoStrip.addView(addCard);
         }
     }
 
-    private void applyFaultSelection(int index, boolean updateDraftedNote) {
-        selectedFaultIndex = index;
-
+    private void styleCategoryChips(int selectedIndex) {
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
         int onPrimary = ContextCompat.getColor(requireContext(), R.color.pure_white);
         int glassFill = ContextCompat.getColor(requireContext(), R.color.glass_card_fill);
@@ -684,92 +906,115 @@ public class ReportIncidentScreen extends Fragment {
         for (int i = 0; i < categoryChips.length; i++) {
             MaterialButton chip = categoryChips[i];
             if (chip == null) continue;
-            boolean selected = (i == index);
+            boolean selected = (i == selectedIndex);
             chip.setBackgroundTintList(ColorStateList.valueOf(selected ? primary : glassFill));
             chip.setTextColor(selected ? onPrimary : textPrimary);
             chip.setStrokeColor(ColorStateList.valueOf(selected ? primary : glassStroke));
             chip.setStrokeWidth(selected ? 0 : 2);
             chip.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
         }
+    }
 
-        // Toggle custom issue field when "+ Other" is selected
-        if (tilCustomIssue != null) {
-            tilCustomIssue.setVisibility(index == FAULT_OTHER_INDEX ? View.VISIBLE : View.GONE);
-        }
-
+    private void bindSeverityCard(String severity, int score, String slaLabel, String routingNote) {
         int redBg = ContextCompat.getColor(requireContext(), R.color.pill_red_bg);
         int redText = ContextCompat.getColor(requireContext(), R.color.pill_red_text);
         int amberBg = ContextCompat.getColor(requireContext(), R.color.pill_amber_bg);
         int amberText = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
+        int emeraldBg = ContextCompat.getColor(requireContext(), R.color.pill_emerald_bg);
+        int emeraldText = ContextCompat.getColor(requireContext(), R.color.emerald_green);
 
-        String severityLabel;
-        String slaLabel;
-        String routingNote;
-        String aiNote;
-        boolean isUrgent;
-
-        String loc = isLocationComplete()
-                ? selectedBuilding + " " + selectedBlock + " (" + selectedFloor + ", " + selectedStall + ")"
-                : (selectedBuilding != null ? selectedBuilding : "the selected UM restroom");
-
-        switch (index) {
-            case 1:
-                severityLabel = "High • 4/5";
-                slaLabel = "SLA Target: 2h Priority Dispatch";
-                routingNote = "Continuous bidet leak detected — prioritized to prevent water waste.";
-                aiNote = "Broken bidet hose leaking continuously at " + loc + ". Valve replacement required.";
-                isUrgent = true;
-                break;
-            case 2:
-                severityLabel = "Medium • 3/5";
-                slaLabel = "SLA Target: 6h Standard Maintenance";
-                routingNote = "Drain blockage detected — queued for campus maintenance team.";
-                aiNote = "Clogged washbasin with standing water at " + loc + ". Drain clearing needed.";
-                isUrgent = false;
-                break;
-            case 3:
-                severityLabel = "High • 4/5";
-                slaLabel = "SLA Target: 2h Priority Dispatch";
-                routingNote = "Water supply disruption flagged for residential college plumbing check.";
-                aiNote = "No water supply from shower/tap at " + loc + ". Pipe pressure check required.";
-                isUrgent = false;
-                break;
-            case FAULT_OTHER_INDEX:
-                severityLabel = "Medium • 3/5";
-                slaLabel = "SLA Target: 6h Standard Inspection";
-                routingNote = "Custom issue tagged — AI attached photo evidence for contractor review.";
-                aiNote = "Restroom maintenance issue reported at " + loc + ". Please inspect attached photos.";
-                isUrgent = false;
-                break;
-            default:
-                severityLabel = "Critical • 5/5";
-                slaLabel = "SLA Target: 1h Urgent Dispatch";
-                routingNote = "Active water waste detected — auto-routed to urgent JPPHB queue.";
-                aiNote = "Active toilet bowl overflow detected at " + loc + ". Immediate shutoff recommended.";
-                isUrgent = true;
-                break;
+        int pillBg = amberBg;
+        int pillText = amberText;
+        String prettySev = "Medium";
+        if ("CRITICAL".equalsIgnoreCase(severity)) {
+            pillBg = redBg;
+            pillText = redText;
+            prettySev = "Critical";
+        } else if ("HIGH".equalsIgnoreCase(severity)) {
+            pillBg = amberBg;
+            pillText = amberText;
+            prettySev = "High";
+        } else if ("LOW".equalsIgnoreCase(severity)) {
+            pillBg = emeraldBg;
+            pillText = emeraldText;
+            prettySev = "Low";
         }
 
-        if (pillAiSeverityBg != null) {
-            pillAiSeverityBg.setCardBackgroundColor(isUrgent ? redBg : amberBg);
-        }
+        if (pillAiSeverityBg != null) pillAiSeverityBg.setCardBackgroundColor(pillBg);
         if (tvAiSeverityPill != null) {
-            tvAiSeverityPill.setText(severityLabel);
-            tvAiSeverityPill.setTextColor(isUrgent ? redText : amberText);
+            tvAiSeverityPill.setText(prettySev + " • " + score + "/5");
+            tvAiSeverityPill.setTextColor(pillText);
         }
         if (tvAiSlaText != null) tvAiSlaText.setText(slaLabel);
         if (tvAiRoutingNote != null) tvAiRoutingNote.setText(routingNote);
-        if (tvAiPrediction != null) {
-            if (!lastAiConfidenceLabel.isEmpty()) {
-                tvAiPrediction.setText(lastAiConfidenceLabel);
-            } else {
-                tvAiPrediction.setText("AI Triage • " + severityLabel
-                        + (attachedPhotoCount > 1 ? " (" + attachedPhotoCount + " photos)" : ""));
+    }
+
+    private void applyFaultSelection(int index, boolean manualOverride) {
+        selectedFaultIndex = index;
+        styleCategoryChips(index);
+
+        if (tilCustomIssue != null) {
+            tilCustomIssue.setVisibility(index == FAULT_OTHER_INDEX ? View.VISIBLE : View.GONE);
+        }
+
+        // Only override AI severity/note when the user manually taps a different fault chip
+        if (manualOverride) {
+            activeSeverity = resolveSeverityForFault(index);
+            activeSeverityScore = resolveSeverityScoreForFault(index);
+            activeUrgentDispatch = activeSeverityScore >= 5 || index == 1;
+            String slaLabel = AiTriageService.slaLabelForSeverity(activeSeverity, activeUrgentDispatch);
+            String routingNote = AiTriageService.defaultRoutingForSeverity(activeSeverity, activeUrgentDispatch);
+            bindSeverityCard(activeSeverity, activeSeverityScore, slaLabel, routingNote);
+        }
+    }
+
+    private void applyBuildingDefaults(@Nullable String building, boolean resetPrevious) {
+        if (resetPrevious) {
+            selectedBlock = null;
+            selectedFloor = null;
+            selectedStall = null;
+        }
+        if (building == null || building.trim().isEmpty()) return;
+
+        if (CampusDirectory.isWaterDispenser(building)) {
+            String[] blocks = CampusDirectory.getBlocksFor(building);
+            selectedBlock = blocks.length > 0 ? blocks[0] : "Main Wing";
+            selectedFloor = "Ground Floor";
+            selectedStall = "Water Dispenser Unit";
+            return;
+        }
+
+        if (!isAdded()) return;
+        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_LOCATION, Context.MODE_PRIVATE);
+        String key = CampusDirectory.normalizeZoneKey(building);
+        if (selectedBlock == null) {
+            String savedBlock = prefs.getString(KEY_LAST_BLOCK_PREFIX + key, null);
+            if (savedBlock != null && containsOption(CampusDirectory.getBlocksFor(building), savedBlock)) {
+                selectedBlock = savedBlock;
             }
         }
-        if (updateDraftedNote && etIncidentNotes != null) {
-            etIncidentNotes.setText(aiNote);
+        if (selectedFloor == null) {
+            String savedFloor = prefs.getString(KEY_LAST_FLOOR_PREFIX + key, null);
+            if (savedFloor != null && containsOption(CampusDirectory.getFloorsFor(building), savedFloor)) {
+                selectedFloor = savedFloor;
+            }
         }
+    }
+
+    private void saveLastLocationPart(@Nullable String building, @NonNull String prefix, @Nullable String value) {
+        if (!isAdded() || building == null || building.trim().isEmpty() || value == null || value.trim().isEmpty()) {
+            return;
+        }
+        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_LOCATION, Context.MODE_PRIVATE);
+        String key = CampusDirectory.normalizeZoneKey(building);
+        prefs.edit().putString(prefix + key, value.trim()).apply();
+    }
+
+    private boolean containsOption(@NonNull String[] options, @NonNull String target) {
+        for (String opt : options) {
+            if (target.equalsIgnoreCase(opt)) return true;
+        }
+        return false;
     }
 
     private boolean isLocationComplete() {
@@ -786,7 +1031,7 @@ public class ReportIncidentScreen extends Fragment {
 
         if (tvLocationSource != null) {
             if (fromQr) {
-                tvLocationSource.setText("Step 1 • Door QR Verified");
+                tvLocationSource.setText("Step 1 • Entrance QR Scanned (Pick Cubicle / Sink)");
             } else if (isLocationComplete()) {
                 tvLocationSource.setText("Step 1 • Location Selected");
             } else {
@@ -808,10 +1053,10 @@ public class ReportIncidentScreen extends Fragment {
 
         if (tvFacilityDetail != null) {
             if (selectedFloor == null && selectedStall == null) {
-                tvFacilityDetail.setText("Scan a door QR code or pick Building, Block, Floor & Stall");
+                tvFacilityDetail.setText("Scan entrance QR or pick Building, Block, Floor & Cubicle");
             } else {
                 String flr = selectedFloor != null ? selectedFloor : "Select Floor";
-                String stl = selectedStall != null ? selectedStall : "Select Stall";
+                String stl = selectedStall != null ? selectedStall : "Tap Cubicle / Sink below";
                 tvFacilityDetail.setText(flr + " • " + stl);
             }
         }
@@ -819,10 +1064,60 @@ public class ReportIncidentScreen extends Fragment {
         stylePickerChip(btnPickBuilding, selectedBuilding, "Building", primary, textSecondary);
         stylePickerChip(btnPickBlock, selectedBlock, "Block", primary, textSecondary);
         stylePickerChip(btnPickFloor, selectedFloor, "Floor", primary, textSecondary);
-        stylePickerChip(btnPickStall, selectedStall, "Stall", primary, textSecondary);
+        stylePickerChip(btnPickStall, selectedStall, "Cubicle", primary, textSecondary);
+        refreshDuplicateCubicleGuard();
+        // Never overwrite user/AI-drafted notes when location pickers change
+    }
 
-        if (attachedPhotoCount > 0) {
-            applyFaultSelection(selectedFaultIndex, true);
+    private void refreshDuplicateCubicleGuard() {
+        if (cardDuplicateGuard == null) return;
+        if (!isLocationComplete()) {
+            cardDuplicateGuard.setVisibility(View.GONE);
+            return;
+        }
+        Ticket openTicket = DataManager.getInstance().findOpenTicketForStall(
+                selectedBuilding, selectedBlock, selectedFloor, selectedStall);
+        if (openTicket == null) {
+            cardDuplicateGuard.setVisibility(View.GONE);
+            return;
+        }
+
+        cardDuplicateGuard.setVisibility(View.VISIBLE);
+        if (tvDuplicateTicketInfo != null) {
+            int upvotes = openTicket.getUpvoteCount();
+            tvDuplicateTicketInfo.setText(openTicket.getDisplayCode() + " • " + openTicket.getIssueLabel()
+                    + " (" + upvotes + " upvote" + (upvotes == 1 ? "" : "s") + ")");
+        }
+        if (btnUpvoteDuplicate != null) {
+            btnUpvoteDuplicate.setEnabled(true);
+            btnUpvoteDuplicate.setAlpha(1f);
+            btnUpvoteDuplicate.setText("Upvote Active Ticket (+3 XP)");
+            btnUpvoteDuplicate.setOnClickListener(v -> {
+                btnUpvoteDuplicate.setEnabled(false);
+                btnUpvoteDuplicate.setAlpha(0.7f);
+                DataManager.getInstance().upvoteTicket(
+                        requireContext(),
+                        openTicket.getId(),
+                        findFirstRealPhotoUri(),
+                        new DataManager.OnSubmitCallback() {
+                            @Override
+                            public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
+                                if (!isAdded()) return;
+                                btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
+                                btnUpvoteDuplicate.setAlpha(0.85f);
+                                GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
+                            }
+
+                            @Override
+                            public void onFailure(String errorMessage) {
+                                if (!isAdded()) return;
+                                btnUpvoteDuplicate.setEnabled(true);
+                                btnUpvoteDuplicate.setAlpha(1f);
+                                GlassBanner.show(getActivity(), errorMessage);
+                            }
+                        }
+                );
+            });
         }
     }
 
@@ -847,115 +1142,44 @@ public class ReportIncidentScreen extends Fragment {
         return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
-    private void registerAutoSyncNetworkCallback() {
-        if (!isAdded()) return;
-        connectivityManager = (ConnectivityManager) requireContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connectivityManager == null) return;
-        networkCallback = new ConnectivityManager.NetworkCallback() {
-            @Override
-            public void onAvailable(@NonNull Network network) {
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    if (!isAdded()) return;
-                    SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-                    if (prefs.getBoolean(KEY_HAS_DRAFT, false)) {
-                        String bldg = prefs.getString(KEY_BUILDING, "UM Campus");
-                        String blk = prefs.getString(KEY_BLOCK, "");
-                        String flr = prefs.getString(KEY_FLOOR, "");
-                        String stl = prefs.getString(KEY_STALL, "");
-                        int fIdx = prefs.getInt(KEY_FAULT_INDEX, 0);
-                        String custom = prefs.getString(KEY_CUSTOM_ISSUE, "");
-                        String notes = prefs.getString(KEY_NOTES, "");
-                        String[] labels = {"Toilet Overflow", "No Water Supply", "Broken Bidet", "Clogged Sink"};
-                        String issueTag = (fIdx == FAULT_OTHER_INDEX && !custom.isEmpty())
-                                ? custom
-                                : (fIdx >= 0 && fIdx < labels.length ? labels[fIdx] : "Restroom Issue");
-                        String severity = resolveSeverityForFault(fIdx);
-                        int score = resolveSeverityScoreForFault(fIdx);
-                        DataManager.getInstance().submitIncidentReport(
-                                requireContext(), bldg, blk, flr, stl, issueTag, notes,
-                                severity, score, score >= 5,
-                                new DataManager.OnSubmitCallback() {
-                                    @Override
-                                    public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
-                                        if (!isAdded()) return;
-                                        clearOfflineDraft();
-                                        GlassBanner.show(getActivity(), "Back online • Offline report auto-synced (+" + xpAwarded + " XP)");
-                                    }
-
-                                    @Override
-                                    public void onFailure(String errorMessage) {
-                                        // Keep draft until next connectivity event
-                                    }
-                                }
-                        );
-                    }
-                });
-            }
-        };
-        try {
-            connectivityManager.registerDefaultNetworkCallback(networkCallback);
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void unregisterAutoSyncNetworkCallback() {
-        if (connectivityManager != null && networkCallback != null) {
-            try {
-                connectivityManager.unregisterNetworkCallback(networkCallback);
-            } catch (Exception ignored) {
-            }
-            networkCallback = null;
-        }
-    }
-
-    private void saveOfflineDraft() {
-        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String notes = (etIncidentNotes != null && etIncidentNotes.getText() != null)
-                ? etIncidentNotes.getText().toString()
-                : "";
-        String custom = (etCustomIssue != null && etCustomIssue.getText() != null)
-                ? etCustomIssue.getText().toString()
-                : "";
-        prefs.edit()
-                .putBoolean(KEY_HAS_DRAFT, true)
-                .putString(KEY_BUILDING, selectedBuilding != null ? selectedBuilding : "")
-                .putString(KEY_BLOCK, selectedBlock != null ? selectedBlock : "")
-                .putString(KEY_FLOOR, selectedFloor != null ? selectedFloor : "")
-                .putString(KEY_STALL, selectedStall != null ? selectedStall : "")
-                .putInt(KEY_FAULT_INDEX, selectedFaultIndex)
-                .putString(KEY_CUSTOM_ISSUE, custom)
-                .putInt(KEY_PHOTO_COUNT, attachedPhotoCount)
-                .putString(KEY_NOTES, notes)
-                .apply();
-        refreshOfflineDraftBanner();
-    }
-
     private void restoreOfflineDraft() {
-        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        if (!prefs.getBoolean(KEY_HAS_DRAFT, false)) return;
+        OfflineReportQueue.QueuedDraft draft = OfflineReportQueue.getLatestDraft(requireContext());
+        if (draft == null) return;
 
-        selectedBuilding = emptyToNull(prefs.getString(KEY_BUILDING, ""));
-        selectedBlock = emptyToNull(prefs.getString(KEY_BLOCK, ""));
-        selectedFloor = emptyToNull(prefs.getString(KEY_FLOOR, ""));
-        selectedStall = emptyToNull(prefs.getString(KEY_STALL, ""));
-        selectedFaultIndex = prefs.getInt(KEY_FAULT_INDEX, 0);
-        attachedPhotoCount = Math.max(1, prefs.getInt(KEY_PHOTO_COUNT, 1));
+        selectedBuilding = emptyToNull(draft.building);
+        selectedBlock = emptyToNull(draft.block);
+        selectedFloor = emptyToNull(draft.floor);
+        selectedStall = emptyToNull(draft.stall);
+        selectedFaultIndex = draft.faultIndex;
         capturedPhotoUris.clear();
-        for (int i = 0; i < Math.min(attachedPhotoCount, MAX_PHOTOS); i++) {
+        List<Uri> storedUris = draft.getPhotoUris();
+        if (storedUris.isEmpty()) {
             capturedPhotoUris.add(null);
+        } else {
+            capturedPhotoUris.addAll(storedUris);
         }
-        String savedCustom = prefs.getString(KEY_CUSTOM_ISSUE, "");
-        String savedNotes = prefs.getString(KEY_NOTES, "");
+        attachedPhotoCount = capturedPhotoUris.size();
 
+        hasCompletedAiTriage = true;
+        hasValidFacilityPhoto = true;
         showCapturedPhotoUi();
         updateLocationViews(false);
-        applyFaultSelection(selectedFaultIndex, savedNotes.isEmpty());
-        if (!savedCustom.isEmpty() && etCustomIssue != null) {
-            etCustomIssue.setText(savedCustom);
+        applyFaultSelection(selectedFaultIndex, true);
+        activeSeverity = draft.severity;
+        activeSeverityScore = draft.severityScore;
+        activeUrgentDispatch = draft.urgentDispatch;
+        bindSeverityCard(activeSeverity, activeSeverityScore,
+                AiTriageService.slaLabelForSeverity(activeSeverity, activeUrgentDispatch),
+                AiTriageService.defaultRoutingForSeverity(activeSeverity, activeUrgentDispatch));
+        revealAiTriageSection();
+        if (selectedFaultIndex == FAULT_OTHER_INDEX && !draft.issueTag.isEmpty() && etCustomIssue != null) {
+            etCustomIssue.setText(draft.issueTag);
         }
-        if (!savedNotes.isEmpty() && etIncidentNotes != null) {
-            etIncidentNotes.setText(savedNotes);
+        if (!draft.notes.isEmpty() && etIncidentNotes != null) {
+            etIncidentNotes.setText(draft.notes);
         }
+        OfflineReportQueue.removeDraft(requireContext(), draft.draftId);
+        refreshOfflineDraftBanner();
         GlassBanner.show(getActivity(), "Offline draft restored");
     }
 
@@ -964,23 +1188,21 @@ public class ReportIncidentScreen extends Fragment {
         return (value == null || value.trim().isEmpty()) ? null : value;
     }
 
-    private void clearOfflineDraft() {
-        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit().clear().apply();
-        refreshOfflineDraftBanner();
-    }
-
     private void refreshOfflineDraftBanner() {
-        if (cardOfflineDraftBanner == null) return;
-        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        boolean hasDraft = prefs.getBoolean(KEY_HAS_DRAFT, false);
+        if (cardOfflineDraftBanner == null || !isAdded()) return;
+        int pendingCount = OfflineReportQueue.getPendingCount(requireContext());
+        OfflineReportQueue.QueuedDraft latest = OfflineReportQueue.getLatestDraft(requireContext());
+        boolean hasDraft = pendingCount > 0 && latest != null;
         cardOfflineDraftBanner.setVisibility(hasDraft ? View.VISIBLE : View.GONE);
         if (hasDraft && tvDraftSummary != null) {
-            String b = prefs.getString(KEY_BUILDING, "");
-            String blk = prefs.getString(KEY_BLOCK, "");
-            String st = prefs.getString(KEY_STALL, "");
-            String summary = (b.isEmpty() ? "Location pending" : b + (blk.isEmpty() ? "" : " " + blk))
+            String b = latest.building;
+            String blk = latest.block;
+            String st = latest.stall;
+            String loc = (b.isEmpty() ? "Location pending" : b + (blk.isEmpty() ? "" : " " + blk))
                     + (st.isEmpty() ? "" : " • " + st);
+            String summary = pendingCount > 1
+                    ? "(" + pendingCount + " queued) " + loc
+                    : loc;
             tvDraftSummary.setText(summary);
         }
     }
@@ -1035,6 +1257,11 @@ public class ReportIncidentScreen extends Fragment {
                     .start();
         };
 
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout listBox = new LinearLayout(requireContext());
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox);
+
         for (String opt : options) {
             boolean isCurrent = opt.equals(current);
             MaterialButton item = new MaterialButton(requireContext(), null,
@@ -1057,13 +1284,19 @@ public class ReportIncidentScreen extends Fragment {
                 listener.onPicked(opt);
                 dismiss.run();
             });
-            content.addView(item);
+            listBox.addView(item);
         }
+
+        int maxListH = (int) (getResources().getDisplayMetrics().heightPixels * 0.50f);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                options.length > 6 ? maxListH : ViewGroup.LayoutParams.WRAP_CONTENT);
+        content.addView(scroll, scrollLp);
 
         card.addView(content);
         FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        cardParams.setMargins(dp(12), 0, dp(12), dp(16));
+        cardParams.setMargins(dp(12), dp(36), dp(12), dp(24));
         overlay.addView(card, cardParams);
 
         root.addView(overlay, new FrameLayout.LayoutParams(

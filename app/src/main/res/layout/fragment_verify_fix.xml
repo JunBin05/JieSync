@@ -120,6 +120,18 @@
                     android:text="Cubicle 2 • Toilet Bowl Overflow Repaired"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tv_contractor_note"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_liquid_glass_pill"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="6dp"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -159,7 +171,10 @@
                         android:id="@+id/iv_before_photo"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
+                        android:clickable="true"
                         android:contentDescription="Incident Fault Before Image"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
                         android:scaleType="centerCrop"
                         android:src="@drawable/bg_before_leak_art" />
 
@@ -207,7 +222,10 @@
                         android:id="@+id/iv_after_photo"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
+                        android:clickable="true"
                         android:contentDescription="Contractor Resolution After Image"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
                         android:scaleType="centerCrop"
                         android:src="@drawable/bg_after_fixed_art" />
 
@@ -254,14 +272,18 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <RelativeLayout
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="Consensus Progress"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="Verification Status"
                         android:textColor="?android:attr/textColorPrimary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -270,12 +292,11 @@
                         android:id="@+id/tv_consensus_ratio"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_alignParentEnd="true"
-                        android:text="1 / 2 Verified"
+                        android:text="Awaiting Confirmation"
                         android:textColor="?attr/colorPrimary"
-                        android:textSize="13sp"
+                        android:textSize="12.5sp"
                         android:textStyle="bold" />
-                </RelativeLayout>
+                </LinearLayout>
 
                 <!-- Sleek iOS Gradient Progress Bar -->
                 <ProgressBar
@@ -289,6 +310,7 @@
                     android:progressDrawable="@drawable/bg_ios_progress" />
 
                 <TextView
+                    android:id="@+id/tv_consensus_hint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
@@ -301,8 +323,8 @@
         <!-- Verification Action Buttons -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:layout_marginTop="24dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
             android:orientation="horizontal">
 
             <!-- Reject / Still Broken -->
@@ -310,34 +332,46 @@
                 android:id="@+id/btn_still_broken"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="@color/pill_red_bg"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:maxLines="1"
+                android:paddingVertical="12dp"
                 android:text="Still Broken"
                 android:textAllCaps="false"
                 android:textColor="@color/pill_red_text"
                 android:textSize="14sp"
                 android:textStyle="bold"
+                app:autoSizeMaxTextSize="14sp"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeTextType="uniform"
                 app:cornerRadius="16dp" />
 
             <!-- Confirm / Verified -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_confirm_fixed"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:layout_marginStart="6dp"
-                android:layout_weight="1.15"
+                android:layout_weight="1.2"
                 android:backgroundTint="@color/emerald_green"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:maxLines="1"
+                android:paddingVertical="12dp"
                 android:text="Confirm Fixed (+5 XP)"
                 android:textAllCaps="false"
                 android:textColor="@color/pure_white"
                 android:textSize="14sp"
                 android:textStyle="bold"
+                app:autoSizeMaxTextSize="14sp"
+                app:autoSizeMinTextSize="10.5sp"
+                app:autoSizeTextType="uniform"
                 app:cornerRadius="16dp"
                 app:elevation="2dp" />
         </LinearLayout>
