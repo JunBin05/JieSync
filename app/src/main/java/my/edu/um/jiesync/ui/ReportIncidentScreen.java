@@ -1183,38 +1183,157 @@ public class ReportIncidentScreen extends Fragment {
                 btnUpvoteDuplicate.setEnabled(true);
                 btnUpvoteDuplicate.setAlpha(1f);
                 btnUpvoteDuplicate.setText("Upvote & Add Note/Photo (+3 XP)");
-                btnUpvoteDuplicate.setOnClickListener(v -> {
-                    btnUpvoteDuplicate.setEnabled(false);
-                    btnUpvoteDuplicate.setAlpha(0.7f);
-                    String addOnNote = (etIncidentNotes != null && etIncidentNotes.getText() != null)
-                            ? etIncidentNotes.getText().toString().trim()
-                            : "";
-                    DataManager.getInstance().upvoteTicket(
-                            requireContext(),
-                            openTicket.getId(),
-                            findFirstRealPhotoUri(),
-                            addOnNote,
-                            new DataManager.OnSubmitCallback() {
-                                @Override
-                                public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
-                                    if (!isAdded()) return;
-                                    btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
-                                    btnUpvoteDuplicate.setAlpha(0.85f);
-                                    GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
-                                }
-
-                                @Override
-                                public void onFailure(String errorMessage) {
-                                    if (!isAdded()) return;
-                                    btnUpvoteDuplicate.setEnabled(true);
-                                    btnUpvoteDuplicate.setAlpha(1f);
-                                    GlassBanner.show(getActivity(), errorMessage);
-                                }
-                            }
-                    );
-                });
+                btnUpvoteDuplicate.setOnClickListener(v -> showDuplicateUpvoteSheet(openTicket));
             }
         }
+    }
+
+    private void showDuplicateUpvoteSheet(@NonNull Ticket openTicket) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_upvote_sheet";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag(tag);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(dp(34));
+
+        View scrim = new View(requireContext());
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
+        scrim.setAlpha(0f);
+        overlay.addView(scrim);
+
+        LinearLayout sheet = new LinearLayout(requireContext());
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(12), dp(48), dp(12), dp(22));
+        sheet.setLayoutParams(sheetParams);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        sheet.setPadding(dp(20), dp(14), dp(20), dp(18));
+        sheet.setClickable(true);
+        sheet.setTranslationY(dp(280));
+        sheet.setAlpha(0f);
+
+        Runnable dismiss = () -> {
+            scrim.animate().alpha(0f).setDuration(160).start();
+            sheet.animate().translationY(dp(240)).alpha(0f).setDuration(180)
+                    .withEndAction(() -> contentRoot.removeView(overlay)).start();
+        };
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int amberText = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
+        Uri attachedPhoto = findFirstRealPhotoUri();
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("Upvote Active Ticket • " + openTicket.getDisplayCode());
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(17f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        String photoHint = attachedPhoto != null ? "\nYour attached photo will also be added to this ticket." : "";
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText(openTicket.getIssueLabel() + " • " + openTicket.getFullLocation()
+                + "\nAdd an optional update note for JPPHB (≥3 upvotes escalates to Urgent)." + photoHint);
+        tvSub.setTextColor(textSecondary);
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, dp(4), 0, dp(12));
+        sheet.addView(tvSub);
+
+        android.widget.EditText etAddOn = new android.widget.EditText(requireContext());
+        etAddOn.setHint("Optional extra note (e.g. water now flooding outside cubicle)...");
+        String prefill = (etIncidentNotes != null && etIncidentNotes.getText() != null)
+                ? etIncidentNotes.getText().toString().trim()
+                : "";
+        if (!prefill.isEmpty()) {
+            etAddOn.setText(prefill);
+            etAddOn.setSelection(prefill.length());
+        }
+        etAddOn.setTextColor(textPrimary);
+        etAddOn.setHintTextColor(textSecondary);
+        etAddOn.setTextSize(13.5f);
+        etAddOn.setMinLines(2);
+        etAddOn.setGravity(Gravity.TOP | Gravity.START);
+        etAddOn.setBackgroundResource(R.drawable.bg_liquid_glass_pill);
+        etAddOn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        sheet.addView(etAddOn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        MaterialButton btnConfirm = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        cLp.topMargin = dp(12);
+        btnConfirm.setLayoutParams(cLp);
+        btnConfirm.setText("Confirm Upvote (+3 XP)");
+        btnConfirm.setAllCaps(false);
+        btnConfirm.setTextColor(Color.WHITE);
+        btnConfirm.setTextSize(14f);
+        btnConfirm.setTypeface(null, Typeface.BOLD);
+        btnConfirm.setBackgroundTintList(ColorStateList.valueOf(amberText));
+        btnConfirm.setCornerRadius(dp(14));
+        btnConfirm.setOnClickListener(v -> {
+            btnConfirm.setEnabled(false);
+            String addOnNote = etAddOn.getText() != null ? etAddOn.getText().toString().trim() : "";
+            DataManager.getInstance().upvoteTicket(
+                    requireContext(),
+                    openTicket.getId(),
+                    attachedPhoto,
+                    addOnNote,
+                    new DataManager.OnSubmitCallback() {
+                        @Override
+                        public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
+                            if (!isAdded()) return;
+                            dismiss.run();
+                            if (btnUpvoteDuplicate != null) {
+                                btnUpvoteDuplicate.setEnabled(false);
+                                btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
+                                btnUpvoteDuplicate.setAlpha(0.85f);
+                            }
+                            GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
+                        }
+
+                        @Override
+                        public void onFailure(String errorMessage) {
+                            if (!isAdded()) return;
+                            btnConfirm.setEnabled(true);
+                            GlassBanner.show(getActivity(), errorMessage);
+                        }
+                    }
+            );
+        });
+        sheet.addView(btnConfirm);
+
+        MaterialButton btnCancel = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams xLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        xLp.topMargin = dp(6);
+        btnCancel.setLayoutParams(xLp);
+        btnCancel.setText("Cancel");
+        btnCancel.setAllCaps(false);
+        btnCancel.setTextColor(textPrimary);
+        btnCancel.setBackgroundTintList(ColorStateList.valueOf(
+                resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant)));
+        btnCancel.setCornerRadius(dp(14));
+        btnCancel.setOnClickListener(v -> dismiss.run());
+        sheet.addView(btnCancel);
+
+        scrim.setOnClickListener(v -> dismiss.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        scrim.animate().alpha(1f).setDuration(180).start();
+        sheet.animate().translationY(0f).alpha(1f).setDuration(240)
+                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
     }
 
     private void stylePickerChip(MaterialButton btn, @Nullable String value, String placeholder, int primary, int textSecondary) {
