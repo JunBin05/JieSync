@@ -80,6 +80,14 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
         }
     }
 
+    @Override
+    public void onCurrentListChanged(@NonNull List<Ticket> previousList, @NonNull List<Ticket> currentList) {
+        super.onCurrentListChanged(previousList, currentList);
+        if (!currentList.isEmpty()) {
+            notifyItemRangeChanged(0, currentList.size());
+        }
+    }
+
     public void refreshTimes() {
         notifyItemRangeChanged(0, getItemCount(), PAYLOAD_TIME);
     }
@@ -93,7 +101,7 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
 
     @Override
     public void onBindViewHolder(@NonNull TicketViewHolder holder, int position) {
-        holder.bind(getItem(position));
+        holder.bind(getItem(position), position);
     }
 
     @Override
@@ -113,12 +121,16 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
     }
 
     class TicketViewHolder extends RecyclerView.ViewHolder {
+        private final MaterialCardView cardTicket;
         private final View severityStripe;
+        private final MaterialCardView rankPill;
+        private final TextView tvRank;
         private final TextView tvCode;
         private final MaterialCardView statusPill;
         private final TextView tvStatus;
         private final TextView tvLocation;
         private final TextView tvIssue;
+        private final MaterialCardView severityChipCard;
         private final TextView tvSeverity;
         private final View upvotePill;
         private final TextView tvUpvote;
@@ -130,12 +142,16 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
 
         TicketViewHolder(@NonNull View itemView) {
             super(itemView);
+            cardTicket = itemView.findViewById(R.id.card_ticket);
             severityStripe = itemView.findViewById(R.id.view_severity_stripe);
+            rankPill = itemView.findViewById(R.id.card_rank_pill);
+            tvRank = itemView.findViewById(R.id.tv_rank_pill);
             tvCode = itemView.findViewById(R.id.tv_ticket_code);
             statusPill = itemView.findViewById(R.id.card_status_pill);
             tvStatus = itemView.findViewById(R.id.tv_status_pill);
             tvLocation = itemView.findViewById(R.id.tv_ticket_location);
             tvIssue = itemView.findViewById(R.id.tv_ticket_issue);
+            severityChipCard = itemView.findViewById(R.id.card_severity_chip);
             tvSeverity = itemView.findViewById(R.id.tv_severity_chip);
             upvotePill = itemView.findViewById(R.id.card_upvote_pill);
             tvUpvote = itemView.findViewById(R.id.tv_upvote_pill);
@@ -154,11 +170,41 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
             });
         }
 
-        void bind(@NonNull Ticket t) {
+        void bind(@NonNull Ticket t, int position) {
             Context ctx = itemView.getContext();
 
-            severityStripe.setBackgroundColor(color(ctx, severityColor(t.getSeverity())));
-            tvCode.setText("Ticket #" + t.getDisplayCode());
+            int sevColor = color(ctx, severityColor(t.getSeverity()));
+            severityStripe.setBackgroundColor(sevColor);
+            tvCode.setText("#" + t.getDisplayCode());
+
+            // Prominent Queue Rank Badge (#1 TOP PRIORITY for highest-urgency actionable ticket)
+            boolean isTopPriority = position == 0 && t.getStatus() != TicketStatus.PENDING_VERIFICATION
+                    && (t.isUrgentDispatch() || t.getSeverity() == Severity.CRITICAL || t.getSeverity() == Severity.HIGH);
+            if (rankPill != null && tvRank != null) {
+                if (t.getStatus() == TicketStatus.PENDING_VERIFICATION) {
+                    rankPill.setVisibility(View.GONE);
+                } else {
+                    rankPill.setVisibility(View.VISIBLE);
+                    if (isTopPriority) {
+                        tvRank.setText("#1 TOP PRIORITY");
+                        tvRank.setTextColor(color(ctx, R.color.pure_white));
+                        rankPill.setCardBackgroundColor(sevColor);
+                    } else {
+                        tvRank.setText("#" + (position + 1));
+                        tvRank.setTextColor(color(ctx, severityPillTextColor(t.getSeverity())));
+                        rankPill.setCardBackgroundColor(color(ctx, severityPillBgColor(t.getSeverity())));
+                    }
+                }
+            }
+            if (cardTicket != null) {
+                if (isTopPriority) {
+                    cardTicket.setStrokeColor(sevColor);
+                    cardTicket.setStrokeWidth(Math.round(1.5f * ctx.getResources().getDisplayMetrics().density));
+                } else {
+                    cardTicket.setStrokeColor(color(ctx, R.color.glass_card_stroke));
+                    cardTicket.setStrokeWidth(Math.round(1f * ctx.getResources().getDisplayMetrics().density));
+                }
+            }
 
             tvStatus.setText(t.getStatus().getLabel());
             tvStatus.setTextColor(color(ctx, statusTextColor(t.getStatus())));
@@ -166,13 +212,20 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
 
             tvLocation.setText(t.getLocationTitle());
             tvIssue.setText(t.getStallAndIssue());
+
+            // Color-coded Priority & AI Severity pill
             tvSeverity.setText(severityChipText(t));
+            tvSeverity.setTextColor(color(ctx, severityPillTextColor(t.getSeverity())));
+            if (severityChipCard != null) {
+                severityChipCard.setCardBackgroundColor(color(ctx, severityPillBgColor(t.getSeverity())));
+            }
 
             int upvotes = t.getUpvoteCount();
             if (upvotePill != null && tvUpvote != null) {
                 if (upvotes > 0) {
                     upvotePill.setVisibility(View.VISIBLE);
-                    tvUpvote.setText("▲ +" + upvotes + (upvotes == 1 ? " resident" : " residents"));
+                    String escalated = upvotes >= 3 ? " · Auto-Escalated" : "";
+                    tvUpvote.setText("▲ +" + upvotes + (upvotes == 1 ? " resident upvoted" : " residents upvoted") + escalated);
                 } else {
                     upvotePill.setVisibility(View.GONE);
                 }
@@ -248,7 +301,7 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
                     break;
                 case IN_REPAIR:
                 default:
-                    label = "Upload Proof & Complete";
+                    label = "Upload Proof";
                     background = R.color.emerald_green;
                     break;
             }
@@ -295,14 +348,45 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
     static String severityChipText(Ticket t) {
         StringBuilder sb = new StringBuilder();
         if (t.isUrgentDispatch()) {
-            sb.append("⚡ Urgent leak  ·  ");
+            sb.append(t.getUpvoteCount() >= 3 ? "⚡ Escalated  ·  " : "⚡ Urgent  ·  ");
         }
-        sb.append("⚙ AI Severity ");
+        sb.append(priorityTierLabel(t.getSeverity()));
         if (t.getSeverityScore() > 0) {
-            sb.append(t.getSeverityScore()).append("/5 · ");
+            sb.append(" · ").append(t.getSeverityScore()).append("/5");
         }
-        sb.append(t.getSeverity().getLabel());
         return sb.toString();
+    }
+
+    private static String priorityTierLabel(Severity severity) {
+        switch (severity) {
+            case CRITICAL: return "P1 CRITICAL";
+            case HIGH: return "P2 HIGH";
+            case MEDIUM: return "P3 MEDIUM";
+            case LOW:
+            default: return "P4 LOW";
+        }
+    }
+
+    @ColorRes
+    private static int severityPillBgColor(Severity severity) {
+        switch (severity) {
+            case CRITICAL: return R.color.ops_status_reported_bg;
+            case HIGH: return R.color.pill_amber_bg;
+            case MEDIUM: return R.color.pill_blue_bg;
+            case LOW:
+            default: return R.color.pill_emerald_bg;
+        }
+    }
+
+    @ColorRes
+    private static int severityPillTextColor(Severity severity) {
+        switch (severity) {
+            case CRITICAL: return R.color.ops_status_reported_text;
+            case HIGH: return R.color.pill_amber_text;
+            case MEDIUM: return R.color.cobalt_blue;
+            case LOW:
+            default: return R.color.emerald_green;
+        }
     }
 
     /** 45s -> "<1m", 28 min -> "28m", 2h10m -> "2h 10m", 50h -> "2d 2h". */

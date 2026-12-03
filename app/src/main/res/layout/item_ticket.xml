@@ -32,32 +32,57 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- Ticket code + status pill (non-overlapping weighted row) -->
+            <!-- Row 1: Priority Rank Badge + Ticket Code + Status Pill -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_rank_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:minHeight="24dp"
+                    app:cardBackgroundColor="@color/emergency_red"
+                    app:cardCornerRadius="12dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
+
+                    <TextView
+                        android:id="@+id/tv_rank_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:textColor="@color/pure_white"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        tools:text="#1 TOP PRIORITY" />
+                </com.google.android.material.card.MaterialCardView>
+
                 <TextView
                     android:id="@+id/tv_ticket_code"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="12sp"
-                    tools:text="Ticket #JS-1042" />
+                    android:textSize="11.5sp"
+                    tools:text="#JS-1042" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_status_pill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minHeight="26dp"
+                    android:minHeight="24dp"
                     app:cardBackgroundColor="@color/ops_status_reported_bg"
-                    app:cardCornerRadius="13dp"
+                    app:cardCornerRadius="12dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -67,10 +92,10 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:maxLines="1"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="4dp"
+                        android:paddingHorizontal="9dp"
+                        android:paddingVertical="3dp"
                         android:textColor="@color/ops_status_reported_text"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
                         android:textStyle="bold"
                         tools:text="Reported" />
                 </com.google.android.material.card.MaterialCardView>
@@ -78,9 +103,11 @@
 
             <TextView
                 android:id="@+id/tv_ticket_location"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="9dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:textColor="?android:attr/textColorPrimary"
                 android:textSize="15sp"
                 android:textStyle="bold"
@@ -88,28 +115,28 @@
 
             <TextView
                 android:id="@+id/tv_ticket_issue"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
                 android:textColor="?android:attr/textColorSecondary"
-                android:textSize="12sp"
+                android:textSize="12.5sp"
                 tools:text="Cubicle 2 • Toilet Bowl Overflow" />
 
-            <!-- AI severity chip (Module 3 result) + community upvote pill -->
+            <!-- Color-coded AI Priority Pill + Optional Community Upvote Badge (stacked cleanly, zero horizontal squeeze) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginTop="9dp"
+                android:orientation="vertical">
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_severity_chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minHeight="28dp"
-                    app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                    app:cardCornerRadius="8dp"
+                    app:cardBackgroundColor="@color/ops_status_reported_bg"
+                    app:cardCornerRadius="10dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -118,23 +145,23 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
+                        android:maxLines="2"
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="5dp"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="11sp"
+                        android:textColor="@color/ops_status_reported_text"
+                        android:textSize="11.5sp"
                         android:textStyle="bold"
-                        tools:text="⚡ Urgent leak  ·  AI Severity 5/5 · Critical" />
+                        tools:text="⚡ Urgent  ·  P1 CRITICAL · 5/5" />
                 </com.google.android.material.card.MaterialCardView>
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_upvote_pill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:minHeight="28dp"
+                    android:layout_marginTop="6dp"
                     android:visibility="gone"
                     app:cardBackgroundColor="@color/pill_blue_bg"
-                    app:cardCornerRadius="8dp"
+                    app:cardCornerRadius="10dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp"
                     tools:visibility="visible">
@@ -144,12 +171,13 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
-                        android:paddingHorizontal="9dp"
-                        android:paddingVertical="5dp"
+                        android:maxLines="1"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
                         android:textColor="@color/cobalt_blue"
                         android:textSize="11sp"
                         android:textStyle="bold"
-                        tools:text="▲ +3 residents" />
+                        tools:text="▲ +3 residents upvoted" />
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
 
@@ -178,7 +206,7 @@
                     android:layout_height="wrap_content"
                     android:minHeight="44dp"
                     android:layout_marginEnd="8dp"
-                    android:layout_weight="1.35"
+                    android:layout_weight="1.55"
                     android:backgroundTint="@color/emerald_green"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -202,7 +230,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:minHeight="44dp"
-                    android:layout_weight="0.95"
+                    android:layout_weight="0.85"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:maxLines="1"
