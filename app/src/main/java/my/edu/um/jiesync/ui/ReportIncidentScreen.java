@@ -180,6 +180,7 @@ public class ReportIncidentScreen extends Fragment {
     private TextView tvAiRoutingNote;
     private MaterialButton btnReanalyzeAi;
     private String aiDetectedIssueTag = "";
+    private boolean isProgrammaticNoteUpdate = false;
     private MaterialButton[] categoryChips;
     private View tilCustomIssue;
     private TextInputEditText etCustomIssue;
@@ -330,6 +331,27 @@ public class ReportIncidentScreen extends Fragment {
             UiMotion.attachSpringPress(btnVoiceNote);
             btnVoiceNote.setOnClickListener(v -> launchVoiceRecognition());
         }
+        if (etIncidentNotes != null) {
+            etIncidentNotes.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    if (isProgrammaticNoteUpdate) return;
+                    if (attachedPhotoCount > 0 && hasCompletedAiTriage && !isAiAnalyzing) {
+                        hasCompletedAiTriage = false;
+                        if (btnReanalyzeAi != null) {
+                            btnReanalyzeAi.setVisibility(View.VISIBLE);
+                            btnReanalyzeAi.setText("Re-analyze with Updated Notes");
+                        }
+                        if (btnSubmit != null && hasValidFacilityPhoto) {
+                            btnSubmit.setEnabled(true);
+                            btnSubmit.setAlpha(1f);
+                            btnSubmit.setText("Analyze & Submit (+10 XP)");
+                        }
+                    }
+                }
+            });
+        }
         if (btnReanalyzeAi != null) {
             UiMotion.attachSpringPress(btnReanalyzeAi);
             btnReanalyzeAi.setOnClickListener(v -> {
@@ -337,7 +359,7 @@ public class ReportIncidentScreen extends Fragment {
                     GlassBanner.show(getActivity(), "Capture or pick a photo first");
                     return;
                 }
-                runAiPhotoCaptureAndTriage();
+                runAiPhotoCaptureAndTriage(false);
             });
         }
 
@@ -396,27 +418,27 @@ public class ReportIncidentScreen extends Fragment {
             return;
         }
         if (isAiAnalyzing) {
-            GlassBanner.show(getActivity(), "Please wait — Gemini AI is still analyzing your photo");
+            GlassBanner.show(getActivity(), "Please wait — Gemini AI is analyzing your report");
             return;
         }
-        if (attachedPhotoCount <= 0 || !hasCompletedAiTriage) {
-            GlassBanner.show(getActivity(), "Tap the camera above so AI can classify severity");
+        if (attachedPhotoCount <= 0) {
+            GlassBanner.show(getActivity(), "Capture or pick a facility photo first");
+            return;
+        }
+        if (!hasCompletedAiTriage) {
+            // User finished entering photo + notes and tapped Submit directly: run AI on ALL inputs first, then submit if valid
+            runAiPhotoCaptureAndTriage(true);
             return;
         }
         if (!hasValidFacilityPhoto) {
             GlassBanner.show(getActivity(), "Please retake a clear photo of the restroom or water dispenser");
             return;
         }
-        if (selectedFaultIndex == FAULT_OTHER_INDEX) {
-            String custom = (etCustomIssue != null && etCustomIssue.getText() != null)
-                    ? etCustomIssue.getText().toString().trim()
-                    : "";
-            if (custom.isEmpty()) {
-                GlassBanner.show(getActivity(), "Please specify the custom issue tag");
-                return;
-            }
-        }
 
+        proceedWithSubmission();
+    }
+
+    private void proceedWithSubmission() {
         String issueTag = resolveSelectedIssueTag();
         String notes = (etIncidentNotes != null && etIncidentNotes.getText() != null)
                 ? etIncidentNotes.getText().toString().trim()
@@ -595,7 +617,29 @@ public class ReportIncidentScreen extends Fragment {
             capturedPhotoUris.add(uri);
         }
         attachedPhotoCount = capturedPhotoUris.size();
-        runAiPhotoCaptureAndTriage();
+        // Collect photo + user notes first; do NOT auto-run AI until user taps Analyze or Submit
+        aiRequestToken++;
+        isAiAnalyzing = false;
+        hasCompletedAiTriage = false;
+        hasValidFacilityPhoto = true;
+        showCapturedPhotoUi();
+        if (cardAiLoading != null) cardAiLoading.setVisibility(View.GONE);
+        if (cardAiRejection != null) cardAiRejection.setVisibility(View.GONE);
+        if (sectionAiTriage != null) sectionAiTriage.setVisibility(View.GONE);
+        if (tvPreCaptureHint != null) tvPreCaptureHint.setVisibility(View.GONE);
+        if (tvAiPrediction != null) {
+            tvAiPrediction.setText("Photo Attached (" + attachedPhotoCount + "/" + MAX_PHOTOS + ") • Add notes or analyze");
+        }
+        if (btnReanalyzeAi != null) {
+            btnReanalyzeAi.setVisibility(View.VISIBLE);
+            btnReanalyzeAi.setText("Analyze Photo + Notes with Gemini AI");
+        }
+        if (btnSubmit != null) {
+            btnSubmit.setEnabled(true);
+            btnSubmit.setAlpha(1f);
+            btnSubmit.setText("Analyze & Submit (+10 XP)");
+        }
+        GlassBanner.show(getActivity(), "Photo added — describe the issue (optional), then tap Analyze or Submit");
     }
 
     private void handleVoiceResult(ActivityResult result) {
@@ -612,9 +656,6 @@ public class ReportIncidentScreen extends Fragment {
                     hasVoiceAttached = true;
                     if (btnVoiceNote != null) btnVoiceNote.setText("Voice Added ✓");
                     GlassBanner.show(getActivity(), "Voice transcribed into notes");
-                    if (attachedPhotoCount > 0 && !isAiAnalyzing) {
-                        runAiPhotoCaptureAndTriage();
-                    }
                     return;
                 }
             }
@@ -635,7 +676,7 @@ public class ReportIncidentScreen extends Fragment {
         }
     }
 
-    private void runAiPhotoCaptureAndTriage() {
+    private void runAiPhotoCaptureAndTriage(boolean autoSubmitOnValid) {
         if (capturedPhotoUris.isEmpty()) {
             capturedPhotoUris.add(null);
         }
@@ -669,6 +710,9 @@ public class ReportIncidentScreen extends Fragment {
                     hasCompletedAiTriage = true;
                     setAiLoadingState(false);
                     applyAiTriageResult(result);
+                    if (autoSubmitOnValid && result.isValidFacilityPhoto) {
+                        proceedWithSubmission();
+                    }
                 }
         );
     }
@@ -729,7 +773,10 @@ public class ReportIncidentScreen extends Fragment {
         }
 
         if (cardAiRejection != null) cardAiRejection.setVisibility(View.GONE);
-        if (btnReanalyzeAi != null) btnReanalyzeAi.setVisibility(View.VISIBLE);
+        if (btnReanalyzeAi != null) {
+            btnReanalyzeAi.setVisibility(View.VISIBLE);
+            btnReanalyzeAi.setText("Re-analyze Photo + Notes with AI");
+        }
         if (btnSubmit != null) {
             btnSubmit.setEnabled(true);
             btnSubmit.setAlpha(1f);
@@ -757,7 +804,9 @@ public class ReportIncidentScreen extends Fragment {
                 : "";
         if (etIncidentNotes != null && existingNotes.isEmpty()
                 && result.suggestedNote != null && !result.suggestedNote.isEmpty()) {
+            isProgrammaticNoteUpdate = true;
             etIncidentNotes.setText(result.suggestedNote);
+            isProgrammaticNoteUpdate = false;
         }
         if (tvAiPrediction != null) {
             tvAiPrediction.setText(lastAiConfidenceLabel);
