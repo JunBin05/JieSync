@@ -177,6 +177,9 @@ public class OperationsQueueScreen extends Fragment
 
     // Views — Embedded Operations Map
     private View opsMapContainer;
+    private View opsAdminContainer;
+    private LinearLayout llOpsAdminRoot;
+    private boolean showingAdminTab = false;
     private WebView webviewOpsMap;
     private MaterialButton[] mapFilterChips;
     private String opsMapCategory = "ALL";
@@ -265,6 +268,8 @@ public class OperationsQueueScreen extends Fragment
         btnAddSamples = view.findViewById(R.id.btn_add_sample_tickets);
 
         opsMapContainer = view.findViewById(R.id.ops_map_container);
+        opsAdminContainer = view.findViewById(R.id.ops_admin_container);
+        llOpsAdminRoot = view.findViewById(R.id.ll_ops_admin_root);
         webviewOpsMap = view.findViewById(R.id.webview_ops_map);
 
         pillQueue = view.findViewById(R.id.pill_ops_queue);
@@ -372,7 +377,7 @@ public class OperationsQueueScreen extends Fragment
 
         tabQueue.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            if (showingMapTab) {
+            if (showingMapTab || showingAdminTab) {
                 switchMainView(false);
             } else {
                 appBar.setExpanded(true);
@@ -389,7 +394,11 @@ public class OperationsQueueScreen extends Fragment
         });
         tabShift.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            showShiftProfileSheet();
+            if (isAdmin()) {
+                switchToAdminTab();
+            } else {
+                showShiftProfileSheet();
+            }
         });
 
         // Respect bottom system navigation bar inset cleanly without squashing tab icons
@@ -485,15 +494,20 @@ public class OperationsQueueScreen extends Fragment
             if (showingMapTab && opsMapReady) {
                 pushZonesToOpsMap();
             }
+            if (showingAdminTab && isAdmin()) {
+                renderAdminConsole();
+            }
         });
     }
 
-    // ---- Tab Switching (Queue <-> Embedded UM Operations Map) --------------------------------
+    // ---- Tab Switching (Queue <-> Embedded UM Operations Map <-> Admin Console) --------------
 
     private void switchMainView(boolean showMap) {
         showingMapTab = showMap;
+        showingAdminTab = false;
         if (opsContent != null) opsContent.setVisibility(showMap ? View.GONE : View.VISIBLE);
         if (opsMapContainer != null) opsMapContainer.setVisibility(showMap ? View.VISIBLE : View.GONE);
+        if (opsAdminContainer != null) opsAdminContainer.setVisibility(View.GONE);
 
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
         int secondary = resolveThemeColor(android.R.attr.textColorSecondary);
@@ -511,6 +525,474 @@ public class OperationsQueueScreen extends Fragment
                 pushZonesToOpsMap();
             }
         }
+    }
+
+    private void switchToAdminTab() {
+        showingMapTab = false;
+        showingAdminTab = true;
+        if (opsContent != null) opsContent.setVisibility(View.GONE);
+        if (opsMapContainer != null) opsMapContainer.setVisibility(View.GONE);
+        if (opsAdminContainer != null) opsAdminContainer.setVisibility(View.VISIBLE);
+
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int secondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int activePillBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+
+        styleDockTab(pillQueue, ivQueue, tvQueue, false, activePillBg, primary, secondary);
+        styleDockTab(pillMap, ivMap, tvMap, false, activePillBg, primary, secondary);
+        styleDockTab(pillQr, ivQr, tvQr, false, activePillBg, primary, secondary);
+        styleDockTab(pillShift, ivShift, tvShift, true, activePillBg, primary, secondary);
+
+        renderAdminConsole();
+    }
+
+    private void renderAdminConsole() {
+        if (llOpsAdminRoot == null || !isAdded()) return;
+        llOpsAdminRoot.removeAllViews();
+
+        int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
+        int emerald = ContextCompat.getColor(requireContext(), R.color.emerald_green);
+        int amber = ContextCompat.getColor(requireContext(), R.color.ops_amber);
+        int red = ContextCompat.getColor(requireContext(), R.color.emergency_red);
+        int redBg = ContextCompat.getColor(requireContext(), R.color.pill_red_bg);
+        int redText = ContextCompat.getColor(requireContext(), R.color.pill_red_text);
+        int blueBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+        int cardFill = ContextCompat.getColor(requireContext(), R.color.glass_card_fill);
+        int cardStroke = ContextCompat.getColor(requireContext(), R.color.glass_card_stroke);
+
+        // 1. Top Header Row with Title + Sign Out button
+        LinearLayout header = new LinearLayout(requireContext());
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout titleCol = new LinearLayout(requireContext());
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tvHdr = new TextView(requireContext());
+        tvHdr.setText("Admin Console");
+        tvHdr.setTextColor(textPrimary);
+        tvHdr.setTextSize(22f);
+        tvHdr.setTypeface(null, Typeface.BOLD);
+        titleCol.addView(tvHdr);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText("UM System Administrator • " + staffName);
+        tvSub.setTextColor(emerald);
+        tvSub.setTextSize(12f);
+        tvSub.setTypeface(null, Typeface.BOLD);
+        titleCol.addView(tvSub);
+        header.addView(titleCol);
+
+        MaterialButton btnTopSignOut = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnTopSignOut.setText("Sign Out");
+        btnTopSignOut.setAllCaps(false);
+        btnTopSignOut.setTextColor(redText);
+        btnTopSignOut.setTextSize(12f);
+        btnTopSignOut.setTypeface(null, Typeface.BOLD);
+        btnTopSignOut.setBackgroundTintList(ColorStateList.valueOf(redBg));
+        btnTopSignOut.setCornerRadius(dp(16));
+        btnTopSignOut.setInsetTop(0);
+        btnTopSignOut.setInsetBottom(0);
+        btnTopSignOut.setMinWidth(0);
+        btnTopSignOut.setMinimumWidth(0);
+        btnTopSignOut.setPadding(dp(14), dp(6), dp(14), dp(6));
+        btnTopSignOut.setOnClickListener(v -> {
+            toast("Signed out • Admin session ended");
+            if (getActivity() instanceof MainActivity) {
+                LoginScreen.logout((MainActivity) getActivity());
+            }
+        });
+        header.addView(btnTopSignOut);
+        llOpsAdminRoot.addView(header);
+
+        // Compute live metrics
+        int critical = 0, slaTotal = 0, slaWithin = 0;
+        long now = System.currentTimeMillis();
+        for (Ticket t : latestTickets) {
+            if (t.getSeverity() == Severity.CRITICAL && t.getStatus().canStaffAdvance()) critical++;
+            if (t.getCreatedAt() != null) {
+                slaTotal++;
+                if (t.getCreatedAt().getTime() + t.getSeverity().getSlaMillis() >= now) {
+                    slaWithin++;
+                }
+            }
+        }
+        int slaPct = slaTotal == 0 ? 100 : (int) Math.round((slaWithin * 100.0) / slaTotal);
+        double totalWaterSaved = DataManager.getInstance().getTotalCampusWaterSavedLiters();
+
+        // 2. Section 1: SDG 6 Impact 2x2 KPI Grid
+        TextView secKpi = new TextView(requireContext());
+        secKpi.setText("SDG 6 Campus Analytics");
+        secKpi.setTextColor(textPrimary);
+        secKpi.setTextSize(15f);
+        secKpi.setTypeface(null, Typeface.BOLD);
+        secKpi.setPadding(0, dp(16), 0, dp(8));
+        llOpsAdminRoot.addView(secKpi);
+
+        LinearLayout row1 = new LinearLayout(requireContext());
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.addView(createAdminKpiCard(WaterSavingsCalculator.formatWaterSaved(totalWaterSaved), "Clean Water Saved", emerald, cardFill, cardStroke, dp(5), 0, null));
+        row1.addView(createAdminKpiCard(slaPct + "%", "SLA Compliance", primary, cardFill, cardStroke, 0, dp(5), null));
+        llOpsAdminRoot.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(requireContext());
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.topMargin = dp(8);
+        row2.setLayoutParams(r2Lp);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(createAdminKpiCard(String.valueOf(latestTickets.size()), "Active Queue (" + critical + " Crit)", critical > 0 ? red : amber, cardFill, cardStroke, dp(5), 0, v -> switchMainView(false)));
+        row2.addView(createAdminKpiCard(String.valueOf(resolvedTodayCount), "Resolved Today ▸", emerald, cardFill, cardStroke, 0, dp(5), v -> showResolvedTodaySheet()));
+        llOpsAdminRoot.addView(row2);
+
+        // 3. Section 2: Facility Health Watchlist (Lowest 3)
+        List<RestroomFacility> facilities = new ArrayList<>(DataManager.getInstance().getFacilities("ALL", ""));
+        Collections.sort(facilities, (a, b) -> {
+            int cmp = Integer.compare(a.getHealthPercentage(), b.getHealthPercentage());
+            if (cmp != 0) return cmp;
+            return Integer.compare(b.getReportCount(), a.getReportCount());
+        });
+        if (!facilities.isEmpty()) {
+            MaterialCardView watchCard = new MaterialCardView(requireContext());
+            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            wLp.topMargin = dp(14);
+            watchCard.setLayoutParams(wLp);
+            watchCard.setCardBackgroundColor(cardFill);
+            watchCard.setRadius(dp(18));
+            watchCard.setCardElevation(dp(2));
+            watchCard.setStrokeColor(cardStroke);
+            watchCard.setStrokeWidth(dp(1));
+
+            LinearLayout wInner = new LinearLayout(requireContext());
+            wInner.setOrientation(LinearLayout.VERTICAL);
+            wInner.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+            TextView tvWatchHdr = new TextView(requireContext());
+            tvWatchHdr.setText("Facility Health Watchlist");
+            tvWatchHdr.setTextColor(textPrimary);
+            tvWatchHdr.setTextSize(14f);
+            tvWatchHdr.setTypeface(null, Typeface.BOLD);
+            tvWatchHdr.setPadding(0, 0, 0, dp(8));
+            wInner.addView(tvWatchHdr);
+
+            int showCount = Math.min(3, facilities.size());
+            for (int i = 0; i < showCount; i++) {
+                RestroomFacility f = facilities.get(i);
+                int pct = f.getHealthPercentage();
+                int pctColor = pct < 75 ? red : (pct < 95 ? amber : emerald);
+                addMetaRow(wInner, f.getName(), pct + "% OK • " + f.getReportCount() + " open", textSecondary, pctColor);
+            }
+            watchCard.addView(wInner);
+            llOpsAdminRoot.addView(watchCard);
+        }
+
+        // 4. Section 3: Staff Provisioning & Role Directory (FR1.2)
+        TextView secStaff = new TextView(requireContext());
+        secStaff.setText("Staff Access & Role Management");
+        secStaff.setTextColor(textPrimary);
+        secStaff.setTextSize(15f);
+        secStaff.setTypeface(null, Typeface.BOLD);
+        secStaff.setPadding(0, dp(18), 0, dp(8));
+        llOpsAdminRoot.addView(secStaff);
+
+        MaterialCardView roleCard = new MaterialCardView(requireContext());
+        roleCard.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        roleCard.setCardBackgroundColor(cardFill);
+        roleCard.setRadius(dp(18));
+        roleCard.setCardElevation(dp(2));
+        roleCard.setStrokeColor(cardStroke);
+        roleCard.setStrokeWidth(dp(1));
+
+        LinearLayout roleInner = new LinearLayout(requireContext());
+        roleInner.setOrientation(LinearLayout.VERTICAL);
+        roleInner.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView tvRoleSub = new TextView(requireContext());
+        tvRoleSub.setText("Assign or revoke JPPHB Maintenance Staff access for registered @um.edu.my accounts.");
+        tvRoleSub.setTextColor(textSecondary);
+        tvRoleSub.setTextSize(12f);
+        tvRoleSub.setPadding(0, 0, 0, dp(10));
+        roleInner.addView(tvRoleSub);
+
+        TextInputLayout tilEmail = new TextInputLayout(requireContext(), null, com.google.android.material.R.style.Widget_Material3_TextInputLayout_OutlinedBox);
+        tilEmail.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        tilEmail.setBoxCornerRadii(dp(12), dp(12), dp(12), dp(12));
+        tilEmail.setHint("Staff email (@um.edu.my)");
+        TextInputEditText etEmail = new TextInputEditText(tilEmail.getContext());
+        etEmail.setSingleLine(true);
+        etEmail.setTextSize(13.5f);
+        etEmail.setTextColor(textPrimary);
+        tilEmail.addView(etEmail);
+        roleInner.addView(tilEmail);
+
+        LinearLayout roleBtns = new LinearLayout(requireContext());
+        roleBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rbLp.topMargin = dp(10);
+        roleBtns.setLayoutParams(rbLp);
+
+        MaterialButton btnAssignStaff = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        asLp.setMarginEnd(dp(6));
+        btnAssignStaff.setLayoutParams(asLp);
+        btnAssignStaff.setText("Promote to STAFF");
+        btnAssignStaff.setAllCaps(false);
+        btnAssignStaff.setTextColor(Color.WHITE);
+        btnAssignStaff.setTextSize(12.5f);
+        btnAssignStaff.setTypeface(null, Typeface.BOLD);
+        btnAssignStaff.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnAssignStaff.setCornerRadius(dp(12));
+        btnAssignStaff.setInsetTop(0);
+        btnAssignStaff.setInsetBottom(0);
+
+        MaterialButton btnSetStudent = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnSetStudent.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1f));
+        btnSetStudent.setText("Set STUDENT");
+        btnSetStudent.setAllCaps(false);
+        btnSetStudent.setTextColor(textPrimary);
+        btnSetStudent.setTextSize(12.5f);
+        btnSetStudent.setTypeface(null, Typeface.BOLD);
+        btnSetStudent.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.glass_track_fill)));
+        btnSetStudent.setCornerRadius(dp(12));
+        btnSetStudent.setInsetTop(0);
+        btnSetStudent.setInsetBottom(0);
+
+        LinearLayout directoryList = new LinearLayout(requireContext());
+        directoryList.setOrientation(LinearLayout.VERTICAL);
+
+        Runnable refreshDirectory = () -> loadStaffDirectory(directoryList, textPrimary, textSecondary, primary, emerald, blueBg, redBg, redText);
+
+        btnAssignStaff.setOnClickListener(v -> {
+            String raw = etEmail.getText() != null ? etEmail.getText().toString().trim() : "";
+            provisionUserRole(raw, LoginScreen.ROLE_STAFF, btnAssignStaff, btnSetStudent, refreshDirectory);
+        });
+        btnSetStudent.setOnClickListener(v -> {
+            String raw = etEmail.getText() != null ? etEmail.getText().toString().trim() : "";
+            provisionUserRole(raw, LoginScreen.ROLE_STUDENT, btnAssignStaff, btnSetStudent, refreshDirectory);
+        });
+
+        roleBtns.addView(btnAssignStaff);
+        roleBtns.addView(btnSetStudent);
+        roleInner.addView(roleBtns);
+        roleCard.addView(roleInner);
+        llOpsAdminRoot.addView(roleCard);
+
+        // Live Staff & Admin Directory Card
+        MaterialCardView dirCard = new MaterialCardView(requireContext());
+        LinearLayout.LayoutParams dirLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dirLp.topMargin = dp(10);
+        dirCard.setLayoutParams(dirLp);
+        dirCard.setCardBackgroundColor(cardFill);
+        dirCard.setRadius(dp(18));
+        dirCard.setCardElevation(dp(2));
+        dirCard.setStrokeColor(cardStroke);
+        dirCard.setStrokeWidth(dp(1));
+
+        LinearLayout dirInner = new LinearLayout(requireContext());
+        dirInner.setOrientation(LinearLayout.VERTICAL);
+        dirInner.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView tvDirHdr = new TextView(requireContext());
+        tvDirHdr.setText("Active Staff & Admin Accounts");
+        tvDirHdr.setTextColor(textPrimary);
+        tvDirHdr.setTextSize(14f);
+        tvDirHdr.setTypeface(null, Typeface.BOLD);
+        tvDirHdr.setPadding(0, 0, 0, dp(8));
+        dirInner.addView(tvDirHdr);
+        dirInner.addView(directoryList);
+        dirCard.addView(dirInner);
+        llOpsAdminRoot.addView(dirCard);
+
+        refreshDirectory.run();
+
+        // 5. Quick Admin Tools
+        LinearLayout quickRow = new LinearLayout(requireContext());
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qLp.topMargin = dp(14);
+        quickRow.setLayoutParams(qLp);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        MaterialButton btnQrQuick = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        qrLp.setMarginEnd(dp(6));
+        btnQrQuick.setLayoutParams(qrLp);
+        btnQrQuick.setText("Generate Door QR");
+        btnQrQuick.setAllCaps(false);
+        btnQrQuick.setTextColor(primary);
+        btnQrQuick.setTextSize(12.5f);
+        btnQrQuick.setTypeface(null, Typeface.BOLD);
+        btnQrQuick.setBackgroundTintList(ColorStateList.valueOf(blueBg));
+        btnQrQuick.setCornerRadius(dp(14));
+        btnQrQuick.setInsetTop(0);
+        btnQrQuick.setInsetBottom(0);
+        btnQrQuick.setOnClickListener(v -> showDoorQrGeneratorSheet());
+        quickRow.addView(btnQrQuick);
+
+        MaterialButton btnResolvedQuick = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        btnResolvedQuick.setLayoutParams(new LinearLayout.LayoutParams(0, dp(44), 1f));
+        btnResolvedQuick.setText("Resolved Log");
+        btnResolvedQuick.setAllCaps(false);
+        btnResolvedQuick.setTextColor(emerald);
+        btnResolvedQuick.setTextSize(12.5f);
+        btnResolvedQuick.setTypeface(null, Typeface.BOLD);
+        btnResolvedQuick.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.pill_emerald_bg)));
+        btnResolvedQuick.setCornerRadius(dp(14));
+        btnResolvedQuick.setInsetTop(0);
+        btnResolvedQuick.setInsetBottom(0);
+        btnResolvedQuick.setOnClickListener(v -> showResolvedTodaySheet());
+        quickRow.addView(btnResolvedQuick);
+        llOpsAdminRoot.addView(quickRow);
+    }
+
+    private MaterialCardView createAdminKpiCard(String value, String label, int accentColor,
+                                                int fill, int stroke, int marginEnd, int marginStart,
+                                                @Nullable View.OnClickListener onClick) {
+        MaterialCardView card = new MaterialCardView(requireContext());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginEnd(marginEnd);
+        lp.setMarginStart(marginStart);
+        card.setLayoutParams(lp);
+        card.setCardBackgroundColor(fill);
+        card.setRadius(dp(16));
+        card.setCardElevation(dp(2));
+        card.setStrokeColor(stroke);
+        card.setStrokeWidth(dp(1));
+        if (onClick != null) {
+            card.setClickable(true);
+            card.setFocusable(true);
+            card.setOnClickListener(onClick);
+        }
+
+        LinearLayout inner = new LinearLayout(requireContext());
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        TextView tvVal = new TextView(requireContext());
+        tvVal.setText(value);
+        tvVal.setTextColor(accentColor);
+        tvVal.setTextSize(21f);
+        tvVal.setTypeface(null, Typeface.BOLD);
+        inner.addView(tvVal);
+
+        TextView tvLbl = new TextView(requireContext());
+        tvLbl.setText(label);
+        tvLbl.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary));
+        tvLbl.setTextSize(11.5f);
+        tvLbl.setMaxLines(1);
+        tvLbl.setEllipsize(TextUtils.TruncateAt.END);
+        inner.addView(tvLbl);
+
+        card.addView(inner);
+        return card;
+    }
+
+    private void loadStaffDirectory(LinearLayout container, int textPrimary, int textSecondary,
+                                    int primary, int emerald, int blueBg, int redBg, int redText) {
+        container.removeAllViews();
+        TextView loading = new TextView(requireContext());
+        loading.setText("Loading staff directory...");
+        loading.setTextColor(textSecondary);
+        loading.setTextSize(12f);
+        container.addView(loading);
+
+        FirebaseFirestore.getInstance().collection("users")
+                .whereIn("role", Arrays.asList(LoginScreen.ROLE_STAFF, LoginScreen.ROLE_ADMIN))
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (!isAdded()) return;
+                    container.removeAllViews();
+                    if (snapshot == null || snapshot.isEmpty()) {
+                        TextView empty = new TextView(requireContext());
+                        empty.setText("No staff accounts provisioned yet.");
+                        empty.setTextColor(textSecondary);
+                        empty.setTextSize(12f);
+                        container.addView(empty);
+                        return;
+                    }
+                    for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                        String uid = doc.getId();
+                        String name = doc.getString("fullName");
+                        if (name == null || name.trim().isEmpty()) name = "UM Staff";
+                        String email = doc.getString("email");
+                        if (email == null) email = "";
+                        String role = doc.getString("role");
+                        if (role == null) role = LoginScreen.ROLE_STAFF;
+                        boolean isRowAdmin = LoginScreen.ROLE_ADMIN.equalsIgnoreCase(role);
+
+                        LinearLayout row = new LinearLayout(requireContext());
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setPadding(0, dp(6), 0, dp(6));
+
+                        LinearLayout info = new LinearLayout(requireContext());
+                        info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        info.setOrientation(LinearLayout.VERTICAL);
+
+                        TextView tvN = new TextView(requireContext());
+                        tvN.setText(name + (uid.equals(staffUid) ? " (You)" : ""));
+                        tvN.setTextColor(textPrimary);
+                        tvN.setTextSize(13f);
+                        tvN.setTypeface(null, Typeface.BOLD);
+                        tvN.setMaxLines(1);
+                        tvN.setEllipsize(TextUtils.TruncateAt.END);
+                        info.addView(tvN);
+
+                        TextView tvE = new TextView(requireContext());
+                        tvE.setText(email);
+                        tvE.setTextColor(textSecondary);
+                        tvE.setTextSize(11.5f);
+                        tvE.setMaxLines(1);
+                        tvE.setEllipsize(TextUtils.TruncateAt.END);
+                        info.addView(tvE);
+                        row.addView(info);
+
+                        TextView pill = new TextView(requireContext());
+                        pill.setText(isRowAdmin ? "ADMIN" : "STAFF");
+                        pill.setTextColor(isRowAdmin ? primary : emerald);
+                        pill.setTextSize(10.5f);
+                        pill.setTypeface(null, Typeface.BOLD);
+                        pill.setBackgroundColor(isRowAdmin ? blueBg : ContextCompat.getColor(requireContext(), R.color.pill_emerald_bg));
+                        pill.setPadding(dp(8), dp(3), dp(8), dp(3));
+                        row.addView(pill);
+
+                        if (!isRowAdmin && !uid.equals(staffUid)) {
+                            final String targetEmail = email;
+                            MaterialButton btnRevoke = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+                            LinearLayout.LayoutParams rvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+                            rvLp.setMarginStart(dp(6));
+                            btnRevoke.setLayoutParams(rvLp);
+                            btnRevoke.setText("Revoke");
+                            btnRevoke.setAllCaps(false);
+                            btnRevoke.setTextColor(redText);
+                            btnRevoke.setTextSize(11f);
+                            btnRevoke.setTypeface(null, Typeface.BOLD);
+                            btnRevoke.setBackgroundTintList(ColorStateList.valueOf(redBg));
+                            btnRevoke.setCornerRadius(dp(10));
+                            btnRevoke.setMinWidth(0);
+                            btnRevoke.setMinimumWidth(0);
+                            btnRevoke.setPadding(dp(8), 0, dp(8), 0);
+                            btnRevoke.setInsetTop(0);
+                            btnRevoke.setInsetBottom(0);
+                            btnRevoke.setOnClickListener(v -> provisionUserRole(
+                                    targetEmail, LoginScreen.ROLE_STUDENT, btnRevoke, btnRevoke,
+                                    () -> loadStaffDirectory(container, textPrimary, textSecondary, primary, emerald, blueBg, redBg, redText)));
+                            row.addView(btnRevoke);
+                        }
+
+                        container.addView(row);
+                    }
+                })
+                .addOnFailureListener(err -> {
+                    if (!isAdded()) return;
+                    container.removeAllViews();
+                    TextView errTv = new TextView(requireContext());
+                    errTv.setText("Could not load staff directory: " + messageOf(err));
+                    errTv.setTextColor(redText);
+                    errTv.setTextSize(12f);
+                    container.addView(errTv);
+                });
     }
 
     private void styleDockTab(MaterialCardView pill, ImageView icon, TextView label,
@@ -2391,6 +2873,12 @@ public class OperationsQueueScreen extends Fragment
 
     private void provisionUserRole(String rawEmail, String targetRole,
                                    MaterialButton btn1, MaterialButton btn2) {
+        provisionUserRole(rawEmail, targetRole, btn1, btn2, null);
+    }
+
+    private void provisionUserRole(String rawEmail, String targetRole,
+                                   MaterialButton btn1, MaterialButton btn2,
+                                   @Nullable Runnable onUpdated) {
         String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase(Locale.ROOT);
         if (email.isEmpty() || !email.endsWith("@um.edu.my")) {
             toast("Enter a valid @um.edu.my email");
@@ -2418,6 +2906,7 @@ public class OperationsQueueScreen extends Fragment
                                 btn1.setEnabled(true);
                                 btn2.setEnabled(true);
                                 toast("Updated " + email + " → " + targetRole);
+                                if (onUpdated != null) onUpdated.run();
                             })
                             .addOnFailureListener(err -> {
                                 if (!isAdded()) return;
@@ -2441,6 +2930,9 @@ public class OperationsQueueScreen extends Fragment
     private void updateRoleHeader() {
         if (adapter != null) {
             adapter.setCurrentStaff(staffUid, isAdmin());
+        }
+        if (tvShift != null) {
+            tvShift.setText(isAdmin() ? "Admin" : "Shift");
         }
         if (tvOpsRoleBadge == null) return;
         if (isAdmin()) {

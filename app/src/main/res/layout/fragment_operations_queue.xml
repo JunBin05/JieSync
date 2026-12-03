@@ -609,6 +609,28 @@
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 
+    <!-- ==================== VIEW 3: DEDICATED SYSTEM ADMIN CONSOLE ==================== -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/ops_admin_container"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:fillViewport="true"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/ops_bottom_bar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <LinearLayout
+            android:id="@+id/ll_ops_admin_root"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="28dp" />
+    </androidx.core.widget.NestedScrollView>
+
     <!-- ==================== PERSISTENT 4-TAB OPERATIONS DOCK ==================== -->
     <LinearLayout
         android:id="@+id/ops_bottom_bar"
