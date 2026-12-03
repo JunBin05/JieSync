@@ -343,10 +343,10 @@ public class ReportIncidentScreen extends Fragment {
                             btnReanalyzeAi.setVisibility(View.VISIBLE);
                             btnReanalyzeAi.setText("Re-analyze with Updated Notes");
                         }
-                        if (btnSubmit != null && hasValidFacilityPhoto) {
-                            btnSubmit.setEnabled(true);
-                            btnSubmit.setAlpha(1f);
-                            btnSubmit.setText("Analyze & Submit (+10 XP)");
+                        if (btnSubmit != null) {
+                            btnSubmit.setEnabled(false);
+                            btnSubmit.setAlpha(0.5f);
+                            btnSubmit.setText("Submit Incident (+10 XP)");
                         }
                     }
                 }
@@ -426,8 +426,7 @@ public class ReportIncidentScreen extends Fragment {
             return;
         }
         if (!hasCompletedAiTriage) {
-            // User finished entering photo + notes and tapped Submit directly: run AI on ALL inputs first, then submit if valid
-            runAiPhotoCaptureAndTriage(true);
+            GlassBanner.show(getActivity(), "Tap 'Analyze Photo + Notes with Gemini AI' first");
             return;
         }
         if (!hasValidFacilityPhoto) {
@@ -635,11 +634,11 @@ public class ReportIncidentScreen extends Fragment {
             btnReanalyzeAi.setText("Analyze Photo + Notes with Gemini AI");
         }
         if (btnSubmit != null) {
-            btnSubmit.setEnabled(true);
-            btnSubmit.setAlpha(1f);
-            btnSubmit.setText("Analyze & Submit (+10 XP)");
+            btnSubmit.setEnabled(false);
+            btnSubmit.setAlpha(0.5f);
+            btnSubmit.setText("Submit Incident (+10 XP)");
         }
-        GlassBanner.show(getActivity(), "Photo added — describe the issue (optional), then tap Analyze or Submit");
+        GlassBanner.show(getActivity(), "Photo added — describe the issue, then tap Analyze with Gemini AI");
     }
 
     private void handleVoiceResult(ActivityResult result) {
@@ -743,9 +742,11 @@ public class ReportIncidentScreen extends Fragment {
             tvAiPrediction.setText("Analyzing with Gemini AI...");
         }
         if (btnSubmit != null) {
-            btnSubmit.setEnabled(!loading);
-            btnSubmit.setAlpha(loading ? 0.65f : 1f);
-            btnSubmit.setText(loading ? "Analyzing photo with AI..." : "Submit Incident (+10 XP)");
+            if (loading) {
+                btnSubmit.setEnabled(false);
+                btnSubmit.setAlpha(0.5f);
+                btnSubmit.setText("Analyzing with AI...");
+            }
         }
     }
 
@@ -1377,21 +1378,32 @@ public class ReportIncidentScreen extends Fragment {
 
         hasCompletedAiTriage = true;
         hasValidFacilityPhoto = true;
+        aiDetectedIssueTag = draft.issueTag;
         showCapturedPhotoUi();
         updateLocationViews(false);
-        applyFaultSelection(selectedFaultIndex, true);
         activeSeverity = draft.severity;
         activeSeverityScore = draft.severityScore;
         activeUrgentDispatch = draft.urgentDispatch;
+        if (tvAiDetectedIssue != null && !draft.issueTag.isEmpty()) {
+            tvAiDetectedIssue.setText(draft.issueTag);
+        }
         bindSeverityCard(activeSeverity, activeSeverityScore,
                 AiTriageService.slaLabelForSeverity(activeSeverity, activeUrgentDispatch),
                 AiTriageService.defaultRoutingForSeverity(activeSeverity, activeUrgentDispatch));
         revealAiTriageSection();
-        if (selectedFaultIndex == FAULT_OTHER_INDEX && !draft.issueTag.isEmpty() && etCustomIssue != null) {
-            etCustomIssue.setText(draft.issueTag);
-        }
         if (!draft.notes.isEmpty() && etIncidentNotes != null) {
+            isProgrammaticNoteUpdate = true;
             etIncidentNotes.setText(draft.notes);
+            isProgrammaticNoteUpdate = false;
+        }
+        if (btnReanalyzeAi != null) {
+            btnReanalyzeAi.setVisibility(View.VISIBLE);
+            btnReanalyzeAi.setText("Re-analyze Photo + Notes with AI");
+        }
+        if (btnSubmit != null) {
+            btnSubmit.setEnabled(true);
+            btnSubmit.setAlpha(1f);
+            btnSubmit.setText("Submit Incident (+10 XP)");
         }
         OfflineReportQueue.removeDraft(requireContext(), draft.draftId);
         refreshOfflineDraftBanner();
