@@ -165,7 +165,7 @@
             android:layout_width="match_parent"
             android:layout_height="50dp"
             android:layout_marginTop="18dp"
-            android:backgroundTint="@color/emerald_green"
+            android:backgroundTint="@color/emerald_fill"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Got It"

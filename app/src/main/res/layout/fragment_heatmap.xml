@@ -316,7 +316,7 @@
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    app:cardBackgroundColor="?attr/colorPrimary"
+                    app:cardBackgroundColor="@color/cobalt_fill"
                     app:cardCornerRadius="12dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">

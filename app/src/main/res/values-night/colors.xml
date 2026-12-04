@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- KI-14: brand text colours are lightened on dark surfaces (AA 4.5:1 on #0D213B and the dark cards).
+         White-label buttons and selected chips use the *_fill colours, which stay dark in both modes. -->
+    <color name="cobalt_blue">#409CFF</color>          <!-- 5.7:1 on ambient_top -->
+    <color name="emerald_green">#34D399</color>        <!-- 8.4:1 on ambient_top -->
+    <color name="slate_gray">#9CA3AF</color>           <!-- 6.4:1 on ambient_top -->
+
     <!-- Liquid Glass Semantic Tokens (Dark Mode OLED) -->
     <color name="glass_card_fill">#D9161B24</color>
     <color name="glass_card_stroke">#2EFFFFFF</color>

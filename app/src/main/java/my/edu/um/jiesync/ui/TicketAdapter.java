@@ -293,16 +293,16 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
             switch (status) {
                 case REPORTED:
                     label = "Accept & Dispatch";
-                    background = R.color.emerald_green;
+                    background = R.color.emerald_fill;
                     break;
                 case DISPATCHED:
                     label = "Start Repair";
-                    background = R.color.cobalt_blue;
+                    background = R.color.cobalt_fill;
                     break;
                 case IN_REPAIR:
                 default:
                     label = "Upload Proof";
-                    background = R.color.emerald_green;
+                    background = R.color.emerald_fill;
                     break;
             }
 

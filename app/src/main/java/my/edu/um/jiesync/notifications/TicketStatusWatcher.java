@@ -20,7 +20,8 @@ import my.edu.um.jiesync.data.TicketStatus;
  * shows a notification when one changes status.
  *
  * Works without the Cloud Function / Blaze plan, but only while the app process is alive.
- * The Cloud Function + FCM covers the case where the app is closed. If both fire, the
+ * While the app is closed, {@link TicketStatusCheckJob} checks every 15 minutes (KI-04); the
+ * Cloud Function + FCM, once deployed, makes that instant. If both fire, the
  * notification ids match, so the user only sees (and hears) it once.
  */
 public final class TicketStatusWatcher {
@@ -51,6 +52,8 @@ public final class TicketStatusWatcher {
                         Object rawStatus = doc.get(Ticket.FIELD_STATUS);
                         String status = rawStatus == null ? TicketStatus.REPORTED.name() : rawStatus.toString();
                         String previous = lastKnownStatus.put(doc.getId(), status);
+                        // shared with the background job so it does not repeat this notification
+                        TicketStatusCheckJob.recordStatus(appContext, reporterUid, doc.getId(), status);
 
                         // The first snapshot only records statuses; later changes trigger a notification.
                         if (change.getType() == DocumentChange.Type.MODIFIED

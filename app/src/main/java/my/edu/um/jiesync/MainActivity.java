@@ -11,10 +11,13 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.ScrollView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
+import androidx.core.widget.NestedScrollView;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
@@ -37,6 +40,9 @@ import my.edu.um.jiesync.ui.VerifyFixScreen;
 
 public class MainActivity extends AppCompatActivity {
 
+    /** Largest system font scale the app follows (KI-08). */
+    static final float MAX_FONT_SCALE = 1.5f;
+
     private BottomNavigationView bottomNav;
     private View dockContainer;
     private boolean suppressNavSelection = false;
@@ -51,9 +57,11 @@ public class MainActivity extends AppCompatActivity {
         Configuration config = new Configuration(orig);
         boolean modified = false;
 
-        // Keep text readable while preventing extreme OS fontScale (>1.30x) from clipping pills/buttons
-        if (config.fontScale > 1.30f) {
-            config.fontScale = 1.30f;
+        // KI-08: text follows the system font size up to 1.5x (raised from 1.3x after the location pills
+        // were made to wrap, KI-18). Above 1.5x (Android 14 allows 2.0x) fixed-height pills, the dock
+        // and the Operations cards start to clip, so larger settings are held at 1.5x by design.
+        if (config.fontScale > MAX_FONT_SCALE) {
+            config.fontScale = MAX_FONT_SCALE;
             modified = true;
         } else if (config.fontScale < 0.85f) {
             config.fontScale = 0.85f;
@@ -125,6 +133,33 @@ public class MainActivity extends AppCompatActivity {
         });
 
         getSupportFragmentManager().addOnBackStackChangedListener(this::syncChromeWithCurrentFragment);
+
+        // KI-17: drive the dock from whichever screen actually resumes, not from the transaction we
+        // just queued. popBackStack() is asynchronous, so the old code could highlight Heatmap while
+        // the Report screen was showing. Also re-apply the dock clearance to each new screen.
+        getSupportFragmentManager().registerFragmentLifecycleCallbacks(new FragmentManager.FragmentLifecycleCallbacks() {
+            @Override
+            public void onFragmentResumed(@NonNull FragmentManager fm, @NonNull Fragment f) {
+                if (f.getId() == R.id.fragment_container) {
+                    updateChromeForFragment(f);
+                }
+            }
+
+            @Override
+            public void onFragmentViewCreated(@NonNull FragmentManager fm, @NonNull Fragment f,
+                                              @NonNull View v, @Nullable Bundle savedInstanceState) {
+                if (f.getId() == R.id.fragment_container) {
+                    v.post(() -> applyDockClearance(f));
+                }
+            }
+        }, false);
+        if (dockContainer != null) {
+            dockContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (b - t != ob - ot) {
+                    applyDockClearance(getSupportFragmentManager().findFragmentById(R.id.fragment_container));
+                }
+            });
+        }
 
         // FR4.3: ask once for notification permission (Android 13+) so ticket updates can be shown
         NotificationHelper.requestPermissionIfNeeded(this);
@@ -285,6 +320,7 @@ public class MainActivity extends AppCompatActivity {
                         R.anim.ios_pop_enter,
                         R.anim.ios_pop_exit
                 )
+                .setReorderingAllowed(true)
                 .replace(R.id.fragment_container, fragment);
         if (addToBackStack) {
             transaction.addToBackStack(null);
@@ -360,11 +396,40 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * KI-17: the floating dock overlays the bottom of every resident screen. Each screen reserves a
+     * fixed 108-116dp of bottom padding, which is not enough with 3-button navigation or large fonts,
+     * so the dock could cover the Submit button. Grow the scroll content's bottom padding to the
+     * dock's real footprint (height + bottom margin, which already includes the navigation bar).
+     */
+    private void applyDockClearance(@Nullable Fragment fragment) {
+        if (fragment == null || fragment.getView() == null) return;
+        View root = fragment.getView();
+        if (!(root instanceof NestedScrollView || root instanceof ScrollView)) return;
+        if (((ViewGroup) root).getChildCount() == 0) return;
+        View content = ((ViewGroup) root).getChildAt(0);
+        Object tag = content.getTag(R.id.tag_base_padding_bottom);
+        int basePadding = tag instanceof Integer ? (Integer) tag : content.getPaddingBottom();
+        content.setTag(R.id.tag_base_padding_bottom, basePadding);
+        int needed = 0;
+        if (dockContainer != null && dockContainer.getVisibility() == View.VISIBLE && dockContainer.getHeight() > 0) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) dockContainer.getLayoutParams();
+            int gap = Math.round(20 * getResources().getDisplayMetrics().density);
+            needed = dockContainer.getHeight() + (lp != null ? lp.bottomMargin : 0) + gap;
+        }
+        int target = Math.max(basePadding, needed);
+        if (content.getPaddingBottom() != target) {
+            content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(), target);
+        }
+    }
+
     private void setDockVisible(boolean visible) {
         if (dockContainer == null) return;
         if (visible) {
             if (dockContainer.getVisibility() != View.VISIBLE) {
                 dockContainer.setVisibility(View.VISIBLE);
+                dockContainer.post(() -> applyDockClearance(
+                        getSupportFragmentManager().findFragmentById(R.id.fragment_container)));
                 dockContainer.setAlpha(0f);
                 dockContainer.setTranslationY(48f);
                 dockContainer.animate()

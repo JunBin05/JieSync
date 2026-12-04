@@ -62,14 +62,21 @@ public final class PushTokenManager {
      * then invokes FirebaseAuth.signOut() upon completion or after a 1-second offline safety timeout.
      */
     public static void clearTokenAndSignOut(@Nullable String uid) {
+        clearTokenAndSignOut(uid, null);
+    }
+
+    /** As above; {@code onSignedOut} runs on the main thread right after FirebaseAuth.signOut(). */
+    public static void clearTokenAndSignOut(@Nullable String uid, @Nullable Runnable onSignedOut) {
         if (uid == null || uid.trim().isEmpty() || FirebaseAuth.getInstance().getCurrentUser() == null) {
             FirebaseAuth.getInstance().signOut();
+            if (onSignedOut != null) onSignedOut.run();
             return;
         }
         AtomicBoolean signedOut = new AtomicBoolean(false);
         Runnable finishSignOut = () -> {
             if (signedOut.compareAndSet(false, true)) {
                 FirebaseAuth.getInstance().signOut();
+                if (onSignedOut != null) onSignedOut.run();
             }
         };
         Handler mainHandler = new Handler(Looper.getMainLooper());

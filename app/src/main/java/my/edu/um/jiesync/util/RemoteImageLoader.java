@@ -1,5 +1,11 @@
 package my.edu.um.jiesync.util;
 
+import my.edu.um.jiesync.data.PhotoStore;
+import java.util.concurrent.TimeUnit;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.android.gms.tasks.Tasks;
+import android.util.Base64;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -26,7 +32,8 @@ import java.util.concurrent.Executors;
 /**
  * Lightweight, thread-safe image loader backed by an in-memory LruCache,
  * disk cache (cacheDir/http_images), and a bounded 3-thread executor.
- * Supports both Base64 data:image/* URIs and http/https URLs.
+ * Supports Base64 data:image/* URIs, http/https URLs and "fsphoto://{id}" references to
+ * ticketPhotos/{id} documents (KI-03), which are fetched on demand and cached on disk.
  */
 public final class RemoteImageLoader {
 
@@ -75,7 +82,8 @@ public final class RemoteImageLoader {
 
         final boolean isDataUri = key.startsWith("data:image/");
         final boolean isHttp = key.startsWith("http://") || key.startsWith("https://");
-        if (!isDataUri && !isHttp) {
+        final boolean isPhotoRef = PhotoStore.isRef(key);
+        if (!isDataUri && !isHttp && !isPhotoRef) {
             return;
         }
 
@@ -85,6 +93,8 @@ public final class RemoteImageLoader {
             if (loaded == null || loaded.isRecycled()) {
                 if (isDataUri) {
                     loaded = ImageCompressor.decodeDataUri(key);
+                } else if (isPhotoRef) {
+                    loaded = loadFromDiskOrFirestore(appContext, key);
                 } else {
                     loaded = loadFromDiskOrNetwork(appContext, key);
                 }
@@ -160,6 +170,36 @@ public final class RemoteImageLoader {
             if (conn != null) {
                 conn.disconnect();
             }
+        }
+    }
+
+    @Nullable
+    private static Bitmap loadFromDiskOrFirestore(@NonNull Context context, @NonNull String ref) {
+        File cacheDir = new File(context.getCacheDir(), DISK_CACHE_DIR);
+        if (!cacheDir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            cacheDir.mkdirs();
+        }
+        File diskFile = new File(cacheDir, sha256Hex(ref));
+        if (diskFile.exists() && diskFile.length() > 0) {
+            Bitmap fromDisk = BitmapFactory.decodeFile(diskFile.getAbsolutePath());
+            if (fromDisk != null) return fromDisk;
+            //noinspection ResultOfMethodCallIgnored
+            diskFile.delete();
+        }
+        try {
+            DocumentSnapshot doc = Tasks.await(FirebaseFirestore.getInstance()
+                    .collection(PhotoStore.COLLECTION).document(PhotoStore.idOf(ref)).get(), 10, TimeUnit.SECONDS);
+            String dataUri = doc != null ? doc.getString("dataUri") : null;
+            if (dataUri == null) return null;
+            int comma = dataUri.indexOf(',');
+            if (comma < 0) return null;
+            byte[] bytes = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT);
+            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bmp != null) writeBytesSafely(diskFile, bytes);
+            return bmp;
+        } catch (Exception e) {
+            return null;
         }
     }
 

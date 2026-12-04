@@ -1,0 +1,38 @@
+Rules probe on um-jiesync @ 127.0.0.1:8080
+
+PASS  R01  expect DENY  got DENY   Resident sets own xp to 9999 directly
+PASS  R02  expect DENY  got DENY   Resident adds +5000 L to another user's waterSavedLiters
+PASS  R03  expect ALLOW got ALLOW  Resident edits own name/faculty (unprotected fields)
+PASS  R04  expect DENY  got DENY   Resident grants self the ADMIN role
+PASS  R05  expect DENY  got DENY   New ticket pre-filled with 5 upvotes
+PASS  R06  expect DENY  got DENY   Report claim of 50 XP instead of 10
+PASS  R07  expect ALLOW got ALLOW  Valid report: ticket + xpEvents entry + xp +10, reportsCount +1
+PASS  R08  expect DENY  got DENY   Replay the same report claim (duplicate XP)
+PASS  R09  expect DENY  got DENY   Claim report XP for someone else's existing ticket
+PASS  R10  expect DENY  got DENY   Claim +10 XP without writing a ledger entry
+PASS  R11  expect ALLOW got ALLOW  Valid upvote on another resident's ticket (+3 XP)
+PASS  R12  expect DENY  got DENY   Second upvote by the same resident
+PASS  R13  expect DENY  got DENY   Verification with an inflated estimate (99,999 L)
+PASS  R14  expect ALLOW got ALLOW  Valid first confirmation (1,920 L estimate) + verify XP +5
+PASS  R15  expect DENY  got DENY   Verifier claims the reporter's water credit for themselves
+PASS  R16  expect DENY  got DENY   Reopen a ticket but leave it assigned to the same staff member
+PASS  R17  expect ALLOW got ALLOW  Reopen a ticket and return it to the shared queue (unassigned)
+PASS  R18  expect ALLOW got ALLOW  Reporter confirms the fix with the estimate (resolves the ticket)
+PASS  R19  expect DENY  got DENY   Reporter claims more water than the ticket's estimate (5,000 L)
+PASS  R20  expect ALLOW got ALLOW  Reporter claims exactly the ticket's estimate (600 L)
+PASS  R21  expect DENY  got DENY   Reporter claims the same water credit twice
+PASS  R22  expect DENY  got DENY   Self-award Water Saver (+100 XP) with < 500 L saved
+PASS  R23  expect ALLOW got ALLOW  Claim First Drop (+25 XP) after a first report
+PASS  R24  expect ALLOW got ALLOW  Water Saver for the reporter with 600 L saved (+100 XP)
+PASS  R25  expect DENY  got DENY   Edit an existing ledger entry
+PASS  R26  expect DENY  got DENY   Read another resident's ledger entry
+PASS  R27  expect ALLOW got ALLOW  Store a JPEG thumbnail in ticketPhotos
+PASS  R28  expect DENY  got DENY   Store a non-image payload in ticketPhotos
+PASS  R29  expect DENY  got DENY   Store a photo under another user's uid
+PASS  R30  expect DENY  got DENY   Store an oversized photo (> 400 KB)
+
+resident1 xp=40 reports=1 verifs=1 water=0L  (expected xp=40: report 10 + verify 5 + first_drop 25)
+resident2 xp=3 reports=0 verifs=0 water=0L  (expected xp=3: one upvote)
+resident3 xp=115 reports=1 verifs=1 water=600L  (expected xp=115, water=600L: report 10 + verify 5 + water_saver 100)
+
+30/30 cases behaved as expected.

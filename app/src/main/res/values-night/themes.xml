@@ -1,24 +1,28 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Dark application theme: Apple HIG-inspired OLED Dark Mode -->
+    <!-- Dark application theme: Apple HIG-inspired OLED Dark Mode.
+         KI-11: every colour here must be an @color reference. Raw hex values break
+         ColorStateList lookups (e.g. res/color/nav_item_tint.xml reads ?android:attr/textColorSecondary)
+         and crashed BottomNavigationView inflation with "Resource ID #0x0" in dark mode. -->
     <style name="Theme.JieSync" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#0A84FF</item>
+        <item name="colorPrimary">@color/cobalt_blue</item>
         <item name="colorOnPrimary">@color/pure_white</item>
-        <item name="colorSecondary">#34D399</item>
+        <item name="colorSecondary">@color/emerald_green</item>
         <item name="colorSecondaryContainer">@color/pill_blue_bg</item>
-        <item name="colorOnSecondaryContainer">#0A84FF</item>
+        <item name="colorOnSecondaryContainer">@color/cobalt_blue</item>
         <item name="android:colorBackground">@color/ios_bg_dark</item>
         <item name="colorSurface">@color/ios_surface_dark</item>
         <item name="colorSurfaceVariant">@color/ios_surface_variant_dark</item>
-        <item name="colorOnSurface">#F9FAFB</item>
-        <item name="colorOnBackground">#F9FAFB</item>
+        <item name="colorOnSurface">@color/text_primary_dark</item>
+        <item name="colorOnBackground">@color/text_primary_dark</item>
         <item name="colorOutline">@color/ios_outline_dark</item>
         <item name="colorOutlineVariant">@color/ios_outline_dark</item>
-        <item name="android:textColorPrimary">#F9FAFB</item>
-        <item name="android:textColorSecondary">#9CA3AF</item>
+        <item name="android:textColorPrimary">@color/text_primary_dark</item>
+        <item name="android:textColorSecondary">@color/text_secondary_dark</item>
         <item name="android:statusBarColor">@color/ambient_top</item>
         <item name="android:navigationBarColor">@color/ios_bg_dark</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
         <item name="elevationOverlayEnabled">false</item>
+        <item name="materialButtonStyle">@style/Widget.JieSync.Button</item>
     </style>
 </resources>

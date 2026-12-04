@@ -1,5 +1,6 @@
 package my.edu.um.jiesync.ui;
 
+import my.edu.um.jiesync.util.BrandColors;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -623,7 +624,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         btnAction.setTextColor(Color.WHITE);
         btnAction.setTextSize(14.5f);
         btnAction.setTypeface(null, Typeface.BOLD);
-        btnAction.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.emerald_green)));
+        btnAction.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
         btnAction.setCornerRadius(dp(15));
         btnAction.setOnClickListener(v -> {
             dismiss.run();
@@ -808,7 +809,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
         for (MaterialButton btn : filterButtons) {
             if (btn == null) continue;
             boolean selected = (btn == activeBtn);
-            btn.setBackgroundTintList(ColorStateList.valueOf(selected ? primary : glassFill));
+            btn.setBackgroundTintList(ColorStateList.valueOf(selected ? BrandColors.primaryFill(requireContext()) : glassFill));
             btn.setTextColor(selected ? onPrimary : textPrimary);
             btn.setStrokeColor(ColorStateList.valueOf(selected ? primary : glassStroke));
             btn.setStrokeWidth(selected ? 0 : 2);
@@ -885,7 +886,7 @@ public class ProfileLeaderboardScreen extends Fragment implements DataManager.On
 
             if (entry.isCurrentUser()) {
                 rowCard.setCardBackgroundColor(highlightBg);
-                badgeCard.setCardBackgroundColor(primary);
+                badgeCard.setCardBackgroundColor(BrandColors.primaryFill(requireContext()));
                 tvBadge.setTextColor(white);
                 tvName.setTextColor(primary);
                 tvXp.setTextColor(primary);

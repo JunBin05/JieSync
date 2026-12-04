@@ -1,5 +1,6 @@
 package my.edu.um.jiesync.ui;
 
+import my.edu.um.jiesync.util.BrandColors;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
@@ -415,7 +416,7 @@ public final class ReportTrackerSheet {
             btnVerify.setInsetTop(0);
             btnVerify.setInsetBottom(0);
             btnVerify.setCornerRadius(dp(ctx, 12));
-            btnVerify.setBackgroundTintList(ColorStateList.valueOf(primary));
+            btnVerify.setBackgroundTintList(ColorStateList.valueOf(BrandColors.primaryFill(ctx)));
             btnVerify.setOnClickListener(v -> {
                 dismissSheet.run();
                 if (activity instanceof MainActivity) {

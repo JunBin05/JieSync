@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -17,15 +16,20 @@ import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
  * Encodes, parses, and renders UM JieSync Restroom Entrance Door QR codes (FR2.1).
  *
- * Canonical URI payload (restroom entrance door — Building, Block & Floor;
- * the student then picks the specific Cubicle / Sink / Fixture inside):
+ * Canonical URI payload. An entrance sticker carries Building, Block & Floor and the student picks the
+ * cubicle; a cubicle sticker (KI-05) also carries the cubicle, so scanning it fills the whole location:
  *   jiesync://door?zone=KK10&block=Block%20B&floor=Ground%20Floor
+ *   jiesync://door?zone=KK10&block=Block%20B&floor=Ground%20Floor&stall=Male%20Cubicle%201
  */
 public final class DoorQrCodec {
 
@@ -36,15 +40,27 @@ public final class DoorQrCodec {
         public final String building;
         public final String block;
         public final String floor;
+        /** Cubicle / fixture, or null for an entrance sticker. */
+        @Nullable
+        public final String stall;
 
         public ParsedDoorQr(String building, String block, String floor) {
+            this(building, block, floor, null);
+        }
+
+        public ParsedDoorQr(String building, String block, String floor, @Nullable String stall) {
             this.building = building;
             this.block = block;
             this.floor = floor;
+            this.stall = notEmpty(stall) ? stall.trim() : null;
+        }
+
+        public boolean hasStall() {
+            return stall != null;
         }
 
         public String getDisplaySummary() {
-            return building + " • " + block + " • " + floor;
+            return building + " • " + block + " • " + floor + (stall != null ? " • " + stall : "");
         }
     }
 
@@ -54,19 +70,28 @@ public final class DoorQrCodec {
     public static String encodePayload(@NonNull String building,
                                        @NonNull String block,
                                        @NonNull String floor) {
-        return new Uri.Builder()
-                .scheme(SCHEME)
-                .authority(HOST)
-                .appendQueryParameter("zone", building.trim())
-                .appendQueryParameter("block", block.trim())
-                .appendQueryParameter("floor", floor.trim())
-                .build()
-                .toString();
+        return encodePayload(building, block, floor, null);
+    }
+
+    @NonNull
+    public static String encodePayload(@NonNull String building,
+                                       @NonNull String block,
+                                       @NonNull String floor,
+                                       @Nullable String stall) {
+        // Plain-Java encoding (no android.net.Uri) so the codec can be unit-tested on the JVM
+        StringBuilder sb = new StringBuilder(SCHEME).append("://").append(HOST)
+                .append("?zone=").append(encode(building.trim()))
+                .append("&block=").append(encode(block.trim()))
+                .append("&floor=").append(encode(floor.trim()));
+        if (notEmpty(stall)) {
+            sb.append("&stall=").append(encode(stall.trim()));
+        }
+        return sb.toString();
     }
 
     /**
-     * Parses canonical `jiesync://door?zone=...&block=...&floor=...` URIs (ignoring any legacy cubicle param)
-     * or pipe/bullet-delimited `Zone|Block|Floor` strings.
+     * Parses canonical `jiesync://door?zone=...&block=...&floor=...[&stall=...]` URIs
+     * or pipe/bullet-delimited `Zone|Block|Floor[|Cubicle]` strings.
      */
     @Nullable
     public static ParsedDoorQr parse(@Nullable String rawContent) {
@@ -76,12 +101,13 @@ public final class DoorQrCodec {
 
         if (trimmed.toLowerCase().startsWith(SCHEME + "://")) {
             try {
-                Uri uri = Uri.parse(trimmed);
-                String zone = firstNonEmpty(uri.getQueryParameter("zone"), uri.getQueryParameter("building"));
-                String block = uri.getQueryParameter("block");
-                String floor = uri.getQueryParameter("floor");
+                Map<String, String> query = parseQuery(trimmed);
+                String zone = firstNonEmpty(query.get("zone"), query.get("building"));
+                String block = query.get("block");
+                String floor = query.get("floor");
+                String stall = firstNonEmpty(query.get("stall"), query.get("cubicle"));
                 if (notEmpty(zone) && notEmpty(block) && notEmpty(floor)) {
-                    return new ParsedDoorQr(zone.trim(), block.trim(), floor.trim());
+                    return new ParsedDoorQr(zone.trim(), block.trim(), floor.trim(), stall);
                 }
             } catch (Exception ignored) {
                 return null;
@@ -91,7 +117,8 @@ public final class DoorQrCodec {
         String[] parts = trimmed.contains("|") ? trimmed.split("\\|") : trimmed.split(" • ");
         if (parts.length >= 3
                 && notEmpty(parts[0]) && notEmpty(parts[1]) && notEmpty(parts[2])) {
-            return new ParsedDoorQr(parts[0].trim(), parts[1].trim(), parts[2].trim());
+            return new ParsedDoorQr(parts[0].trim(), parts[1].trim(), parts[2].trim(),
+                    parts.length >= 4 ? parts[3] : null);
         }
         return null;
     }
@@ -129,7 +156,17 @@ public final class DoorQrCodec {
     public static Bitmap renderDoorSticker(@NonNull String building,
                                            @NonNull String block,
                                            @NonNull String floor) {
-        String payload = encodePayload(building, block, floor);
+        return renderDoorSticker(building, block, floor, null);
+    }
+
+    /** Cubicle sticker when {@code stall} is set; entrance sticker otherwise. */
+    @Nullable
+    public static Bitmap renderDoorSticker(@NonNull String building,
+                                           @NonNull String block,
+                                           @NonNull String floor,
+                                           @Nullable String stall) {
+        boolean cubicleSticker = notEmpty(stall);
+        String payload = encodePayload(building, block, floor, stall);
         Bitmap qr = generateQrBitmap(payload, 560);
         if (qr == null) return null;
 
@@ -142,7 +179,7 @@ public final class DoorQrCodec {
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(6f);
-        borderPaint.setColor(Color.parseColor("#10B981"));
+        borderPaint.setColor(Color.parseColor("#047857")); // KI-14: AA-contrast emerald
         canvas.drawRoundRect(new RectF(20, 20, width - 20, height - 20), 36f, 36f, borderPaint);
 
         Paint headerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -153,11 +190,12 @@ public final class DoorQrCodec {
         canvas.drawText("UM JieSync • Restroom QR", width / 2f, 96f, headerPaint);
 
         Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        subPaint.setColor(Color.parseColor("#10B981"));
+        subPaint.setColor(Color.parseColor("#047857"));
         subPaint.setTextSize(23f);
         subPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         subPaint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("Scan at entrance, then pick cubicle or sink", width / 2f, 136f, subPaint);
+        canvas.drawText(cubicleSticker ? "Scan to report a problem with this fixture"
+                : "Scan at entrance, then pick cubicle or sink", width / 2f, 136f, subPaint);
 
         int qrLeft = (width - qr.getWidth()) / 2;
         int qrTop = 166;
@@ -175,7 +213,7 @@ public final class DoorQrCodec {
         detailPaint.setColor(Color.parseColor("#475569"));
         detailPaint.setTextSize(26f);
         detailPaint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(floor + " • Restroom Entrance", width / 2f, 840f, detailPaint);
+        canvas.drawText(floor + " • " + (cubicleSticker ? stall.trim() : "Restroom Entrance"), width / 2f, 840f, detailPaint);
 
         Paint footPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         footPaint.setColor(Color.parseColor("#94A3B8"));
@@ -184,6 +222,34 @@ public final class DoorQrCodec {
         canvas.drawText("Universiti Malaya • SDG 6 Clean Water & Sanitation", width / 2f, 892f, footPaint);
 
         return sticker;
+    }
+
+    @NonNull
+    private static String encode(@NonNull String value) {
+        try {
+            return URLEncoder.encode(value, "UTF-8").replace("+", "%20");
+        } catch (UnsupportedEncodingException e) {
+            return value;
+        }
+    }
+
+    /** Query parameters of a jiesync:// URI; accepts %20 and + for spaces. */
+    @NonNull
+    static Map<String, String> parseQuery(@NonNull String uri) throws UnsupportedEncodingException {
+        Map<String, String> out = new HashMap<>();
+        int q = uri.indexOf('?');
+        if (q < 0) return out;
+        String query = uri.substring(q + 1);
+        int hash = query.indexOf('#');
+        if (hash >= 0) query = query.substring(0, hash);
+        for (String pair : query.split("&")) {
+            if (pair.isEmpty()) continue;
+            int eq = pair.indexOf('=');
+            String key = URLDecoder.decode(eq >= 0 ? pair.substring(0, eq) : pair, "UTF-8");
+            String value = eq >= 0 ? URLDecoder.decode(pair.substring(eq + 1), "UTF-8") : "";
+            if (!out.containsKey(key)) out.put(key, value);
+        }
+        return out;
     }
 
     private static boolean notEmpty(@Nullable String s) {

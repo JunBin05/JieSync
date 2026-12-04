@@ -28,9 +28,9 @@
   .note { border-left: 3px solid #1f3a5f; background: #f3f6fa; padding: 6pt 10pt; margin: 8pt 0 12pt; font-size: 11pt; }
   .cover { height: 245mm; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
   .cover .sub { font-size: 14pt; color: #333; margin-bottom: 28pt; }
-  .cover table { width: 75%; font-size: 11.5pt; }
+  .cover table { width: 80%; font-size: 11.5pt; }
   .cover td { border: none; padding: 3pt 0; }
-  .cover td:first-child { width: 38%; font-weight: bold; }
+  .cover td:first-child { width: 34%; font-weight: bold; }
   .toc li { margin-bottom: 2pt; }
   code { font-family: Consolas, "Courier New", monospace; font-size: 9.5pt; background: #f1f3f5; padding: 0 2pt; }
   .pb { page-break-before: always; }
@@ -39,8 +39,11 @@
   .kpi b { display: block; font-size: 16pt; }
   .kpi span { font-size: 9.5pt; color: #333; }
   .s { font-size: 9pt; color: #1f3a5f; white-space: nowrap; }
+  .r { font-size: 9pt; color: #14532d; white-space: nowrap; font-weight: bold; }
+  .v11 { font-weight: bold; color: #14532d; }
   .figs { display: flex; flex-wrap: wrap; gap: 6pt 2%; margin: 4pt 0 10pt; }
   figure { width: 15%; margin: 0; break-inside: avoid; page-break-inside: avoid; }
+  figure.ph { width: 18.4%; }
   figure img { width: 100%; display: block; border: 1px solid #9aa5b1; }
   figcaption { font-size: 7.5pt; line-height: 1.2; margin-top: 2pt; text-align: left; }
   figcaption b { color: #1f3a5f; }
@@ -56,10 +59,10 @@
   <table>
     <tr><td>Course</td><td>WIA2007 Mobile Application Development</td></tr>
     <tr><td>Application</td><td>UM JieSync (native Android, Java + XML, Firebase)</td></tr>
-    <tr><td>Build under test</td><td><code>main</code> branch, commit <code>b39298e</code></td></tr>
+    <tr><td>Build under test</td><td>v1.0 run: <code>main</code>, commit <code>b39298e</code><br>v1.1 retest: commit <code>29dacbe</code> plus the fixes listed in Section 7 (not yet committed)</td></tr>
     <tr><td>Report date</td><td>4 December 2026</td></tr>
     <tr><td>Prepared by</td><td>QA Analyst (Member 6): ______________________</td></tr>
-    <tr><td>Report status</td><td>Version 1.0: automated, static, load and manual end-to-end testing complete (51 of 54 cases executed)</td></tr>
+    <tr><td>Report status</td><td>Version 1.1: all 18 known issues worked on and retested; 51 of 54 cases executed; 46 passed</td></tr>
   </table>
 </div>
 
@@ -72,46 +75,47 @@
   <li>Functional Testing (FR1 to FR5)</li>
   <li>NFR 1: Performance and 100-User Load Test</li>
   <li>NFR 2: Usability and Accessibility</li>
-  <li>Defects and Known Issues</li>
+  <li>Defects, Fixes and Retest Status</li>
   <li>Recommendations and Next Steps</li>
 </ol>
 <p style="margin-left:18pt">Appendix A: Automated Unit Test Results<br>
-Appendix B: Running the Load Test<br>
+Appendix B: Running the Tests<br>
 Appendix C: Test Accounts and Devices<br>
 Appendix D: AI Usage Statement for this Report<br>
-Appendix E: Screenshot Evidence (S01 to S67)</p>
+Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 retest)</p>
+
+<h3>Revision history</h3>
+<table>
+  <thead><tr><th style="width:10%">Version</th><th style="width:16%">Date</th><th>Change</th></tr></thead>
+  <tbody>
+    <tr><td>1.0</td><td>4 Dec 2026</td><td>First full run on <code>b39298e</code>: 43 of 54 cases passed, 18 known issues (KI-01 to KI-18) and four observations raised.</td></tr>
+    <tr><td>1.1</td><td>4 Dec 2026</td><td>Fixes for KI-01 to KI-18 and the four observations. Retested with 46 unit tests, a 30-case security-rules probe, a new 100-user load test and a device run (screenshots R01 to R39). 46 of 54 cases now pass. Realistic sample fault photos added.</td></tr>
+  </tbody>
+</table>
 
 <!-- ============ 1 ============ -->
 <h2>1. Executive Summary</h2>
-<p>This report records how UM JieSync was tested against its 15 functional requirements (five modules of three FRs each) and its two non-functional requirements: performance under 100 concurrent users, and usability and accessibility. Testing combined five methods: a code-level review of every checklist feature, the automated JUnit suite, a 100-user load test of the Firebase backend, a 54-case manual end-to-end (E2E) run on an Android emulator with screenshots, and on-device accessibility checks.</p>
+<p>This report records how UM JieSync was tested against its 15 functional requirements (five modules of three FRs each) and its two non-functional requirements: performance under 100 concurrent users, and usability and accessibility. Testing combined a code-level review, the automated JUnit suite, a 100-user load test of the Firebase backend, a 54-case manual end-to-end (E2E) run on an Android emulator with screenshots, a scripted probe of the security rules, and on-device accessibility checks.</p>
+<p>Version 1.0 of this report found 18 issues. Version 1.1 records the fixes and the retest of every affected case.</p>
 
 <div class="kpis">
-  <div class="kpi"><b>43 / 54</b><span>Test cases passed</span></div>
-  <div class="kpi"><b>6</b><span>Failed (1 critical: dark-mode crash)</span></div>
-  <div class="kpi"><b>2 + 3</b><span>Partial or borderline, plus not run (camera scan, live DB)</span></div>
-  <div class="kpi"><b>31 / 31</b><span>Unit tests passed</span></div>
+  <div class="kpi"><b>46 / 54</b><span>Test cases passed (v1.0: 43)</span></div>
+  <div class="kpi"><b>2</b><span>Failed: AI photo checks need a working Gemini key (v1.0: 6)</span></div>
+  <div class="kpi"><b>3 + 3</b><span>Partial (cold start, submit time, tap count), plus not run</span></div>
+  <div class="kpi"><b>46 / 46</b><span>Unit tests passed (v1.0: 31)</span></div>
+  <div class="kpi"><b>30 / 30</b><span>Security-rule probe cases behaved as expected</span></div>
 </div>
 
-<p><b>Main findings.</b></p>
+<p><b>Main findings after the fixes.</b></p>
 <ul>
-  <li><b>The core flow works end to end.</b> 39 of the 44 functional cases passed on the device. A resident can register, report a fault with location, photos and a voice note, and upvote a duplicate. Staff can dispatch, repair, upload proof and dismiss. Residents can verify by self-confirmation or two-peer consensus, or reopen a ticket. XP, water saved, the heatmap and the leaderboards all updated as specified.</li>
-  <li><b>Critical: the app crashes on launch when the phone is in dark mode</b> ("JieSync keeps stopping", TC-52, S62). The cause is a theme resource in <code>values-night/themes.xml</code> (KI-11). Any examiner whose phone is in dark mode cannot open the app.</li>
-  <li><b>AI triage (FR3) runs only in its offline fallback.</b> Gemini is not configured and the Cloud Function is not deployed. The fallback produced the correct severities, but it accepted a swimming-pool photo as "Broken Bidet Leak, High, 94%" (TC-23, S15). It also accepted a black photo once the notes contained fault words.</li>
-  <li><b>NFR 1 passes only when photos are stored in Cloud Storage.</b> At 100 users the dashboard p95 was 0.87 s with Cloud Storage and 17.7 s with photos embedded in Firestore. Without Storage, the app does use the embedded fallback (confirmed in logcat). On the device, a report submit took 1.9 s. Cold start had a median of 3.16 s on the emulator with software rendering, which is borderline.</li>
-  <li><b>NFR 2 is not met as written.</b>
-    <ul>
-      <li>A report takes about 10 taps, against a target of 3.</li>
-      <li>Green text and the green Submit button fail the WCAG AA contrast minimum (2.3 to 2.5 : 1).</li>
-      <li>Large font and display sizes work, apart from location chips that scroll sideways.</li>
-    </ul>
-  </li>
-  <li><b>Other defects found in testing:</b>
-    <ul>
-      <li>Signing out after visiting the Verify screen leaves a stale home screen with Firebase signed out (KI-12).</li>
-      <li>Reporters whose tickets are closed by peers do not get the Water Saver badge (KI-13).</li>
-      <li>Push notifications do not arrive while the app is closed, because the Cloud Function is not deployed (KI-04).</li>
-    </ul>
-  </li>
+  <li><b>14 of the 18 issues are fixed and retested, 3 are reduced, and 1 is still open.</b> Section 7 gives the fix and the evidence for each.</li>
+  <li><b>The dark-mode crash is fixed</b> (KI-11). The app opens and works in dark mode (R01 to R04), and every text colour checked now meets the WCAG AA contrast minimum in both light and dark mode (KI-14).</li>
+  <li><b>Sign-out works from every screen</b> (KI-12, R23). Reporters now receive the Water Saver badge when other residents close their ticket (KI-13, R31). A reopened ticket goes back to the shared queue, unassigned (R24).</li>
+  <li><b>NFR 1 now passes without Cloud Storage.</b> Photos are kept out of the ticket documents and the dashboard query is bounded (KI-03). At 100 concurrent users the dashboard p95 is 1.56 s, against 17.7 s in v1.0, and it no longer grows with the number of tickets. On the device, Analyze &amp; Submit reached the server in 0.94 s. The first report in a session took 3.7 s, because the app first tries the AI and Storage services that are not set up. Cold start is still borderline on the emulator (median 3.05 s).</li>
+  <li><b>XP and water-saved totals can no longer be forged</b> (KI-06, KI-07). Every change must cite a one-time entry in a new <code>xpEvents</code> ledger, and the rules check the amount. These rules are verified on the emulator but are <b>not yet deployed</b> to the live project.</li>
+  <li><b>Reporting is shorter</b> (KI-05). Analyze and Submit are now one button, block and floor are remembered, and a door sticker can carry the cubicle. With a cubicle sticker a report takes 3 taps from the Report screen; without one it takes 5 (returning resident) to 9 taps. TC-50 is therefore Partial.</li>
+  <li><b>Still open: AI triage (KI-01).</b> The key now in <code>local.properties</code> is rejected by Google (HTTP 400, invalid key), and the Cloud Function is not deployed. Every result therefore comes from the on-device estimate. Those results are now clearly labelled "photo not verified" and capped at 60% confidence. A black photo is always rejected, but a non-restroom photo is still accepted as an unverified estimate, so TC-21 and TC-23 still fail.</li>
+  <li><b>Closed-app notifications arrive</b> through a 15-minute background check (KI-04, R26). Instant push still needs the Cloud Function on the Blaze plan.</li>
 </ul>
 
 <!-- ============ 2 ============ -->
@@ -135,14 +139,14 @@ Appendix E: Screenshot Evidence (S01 to S67)</p>
 <h2>3. Test Approach and Environment</h2>
 <h3>3.1 Test levels</h3>
 <table>
-  <thead><tr><th style="width:24%">Level</th><th>What was done</th><th style="width:16%">Status</th></tr></thead>
+  <thead><tr><th style="width:24%">Level</th><th>What was done</th><th style="width:18%">Status (v1.1)</th></tr></thead>
   <tbody>
-    <tr><td>Build verification</td><td><code>gradlew assembleDebug</code> on a clean checkout of <code>main</code></td><td><span class="badge pass">Done: Pass</span></td></tr>
-    <tr><td>Automated unit tests</td><td>JUnit suite: ticket lifecycle, sorting, campus directory, water-savings formula (Appendix A)</td><td><span class="badge pass">Done: 31/31</span></td></tr>
+    <tr><td>Build verification</td><td><code>gradlew testDebugUnitTest assembleDebug -PuseEmulator=true</code> on the working tree with all fixes</td><td><span class="badge pass">Done: Pass</span></td></tr>
+    <tr><td>Automated unit tests</td><td>JUnit suite: ticket lifecycle, sorting, campus directory, water-savings formula, plus new tests for the fault-note classifier, the XP ledger and the door QR format (Appendix A)</td><td><span class="badge pass">Done: 46/46</span></td></tr>
     <tr><td>Static code review</td><td>Each checklist feature traced to its implementation; Firestore security rules reviewed</td><td><span class="badge pass">Done</span></td></tr>
-    <tr><td>Backend load test</td><td>Custom Node.js script, 100 concurrent virtual users against the Firebase Emulator Suite (Section 5)</td><td><span class="badge pass">Done</span></td></tr>
-    <tr><td>Manual end-to-end</td><td>54 test cases; 51 executed on the Android Emulator with 75 screenshots (Appendix E)</td><td><span class="badge pass">Done: 51/54</span></td></tr>
-    <tr><td>Security rule probes</td><td>Direct REST calls with real user tokens to check that staff and peer restrictions hold outside the app</td><td><span class="badge pass">Done</span></td></tr>
+    <tr><td>Security-rules probe</td><td><code>scripts/rules-probe.mjs</code>: 30 real client writes with real user tokens, each expected to be allowed or denied (<code>docs/qa/evidence/rules-probe.txt</code>)</td><td><span class="badge pass">Done: 30/30</span></td></tr>
+    <tr><td>Backend load test</td><td>Node.js script, 100 concurrent virtual users against the Firebase Emulator Suite; v1.0 scenarios A and B, v1.1 scenario C (Section 5)</td><td><span class="badge pass">Done</span></td></tr>
+    <tr><td>Manual end-to-end</td><td>54 test cases; 51 executed on the Android Emulator. v1.0: 75 screenshots (S-numbers). v1.1 retest of every affected case: 42 screenshots (R-numbers). See Appendix E.</td><td><span class="badge pass">Done: 51/54</span></td></tr>
   </tbody>
 </table>
 
@@ -152,18 +156,24 @@ Appendix E: Screenshot Evidence (S01 to S67)</p>
     <tr><th style="width:28%">Development machine</th><td>Windows 10 (build 19044), Android Studio with bundled JBR 21, Node.js 24.15</td></tr>
     <tr><th>App configuration</th><td>compileSdk 35, targetSdk 34, minSdk 24 (Android 7.0+)</td></tr>
     <tr><th>Test device</th><td>Android Emulator: Pixel 9 (1080 x 2424, 420 dpi, API 37), software GPU (SwiftShader)</td></tr>
-    <tr><th>Backend for E2E</th><td>Firebase Local Emulator Suite (Auth on port 9099, Firestore on port 8080) enforcing the project's real <code>firestore.rules</code>. The production project <code>um-jiesync</code> was not modified.</td></tr>
+    <tr><th>Backend for E2E</th><td>Firebase Local Emulator Suite (Auth on port 9099, Firestore on port 8080) enforcing the project's <code>firestore.rules</code> from the working tree. The production project <code>um-jiesync</code> was not modified.</td></tr>
     <tr><th>QA build switch</th><td>The app was built with <code>gradlew assembleDebug -PuseEmulator=true</code>. This opt-in flag points Auth and Firestore at the local emulators (host address <code>10.0.2.2</code>) and allows plain-HTTP traffic for that build only. Normal builds are unchanged.</td></tr>
-    <tr><th>Test data</th><td>Seeded accounts with fixed roles (Appendix C); one resident registered through the app (TC-01). Cloud Storage was not emulated, so photos used the app's built-in Firestore fallback.</td></tr>
+    <tr><th>Test data</th><td>v1.1: accounts and demo data created by <code>scripts/seed-emulator.mjs</code> (Appendix C), which replaces the in-app demo seeder. Cloud Storage was not emulated, so photos used the app's Firestore fallback (<code>ticketPhotos</code> documents).</td></tr>
     <tr><th>Automation</th><td>Steps were driven through <code>adb</code> (taps, text input, <code>uiautomator</code> UI dumps, screen captures). Results were cross-checked by reading the Firestore documents directly.</td></tr>
-    <tr><th>Backend state on 4 Dec 2026</th><td>Cloud Functions not deployed (<code>triageRestroomPhoto</code> returns HTTP 404); no <code>GEMINI_API_KEY</code> in the build</td></tr>
+    <tr><th>Backend state on 4 Dec 2026</th><td>Cloud Functions not deployed (<code>triageRestroomPhoto</code> returns HTTP 404). A <code>GEMINI_API_KEY</code> is present in <code>local.properties</code>, but Google rejects it as invalid (HTTP 400). The new security rules have not been deployed to the live project.</td></tr>
   </tbody>
 </table>
-<div class="note"><b>Limitations.</b> No physical phone was used. Camera scanning of a printed QR sticker (TC-11, TC-12) could not be run. Voice input used the emulator's microphone bridged to the host computer. Timings on the emulator with software rendering are slower than on a mid-range phone.</div>
+<div class="note"><b>Limitations.</b>
+<ul style="margin-bottom:0">
+  <li>No physical phone was used, so camera scanning of a printed QR sticker (TC-11, TC-12) could not be run. The sticker's content was checked by decoding the generated image, and the parsing is covered by unit tests.</li>
+  <li>Voice input used the emulator's microphone bridged to the host computer.</li>
+  <li>The closed-app notification job was started with <code>adb shell cmd jobscheduler run -f</code> instead of waiting for its 15-minute period.</li>
+  <li>Timings on the emulator with software rendering are slower than on a mid-range phone.</li>
+</ul></div>
 
 <!-- ============ 4 ============ -->
 <h2 class="pb">4. Functional Testing (FR1 to FR5)</h2>
-<p>Each row lists the test case and expected result, what was observed on the device, and the verdict. References such as <span class="s">S22</span> point to the screenshots in Appendix E. Verdicts:</p>
+<p>Each row lists the test case and expected result, what was observed on the device, and the verdict. References such as <span class="s">S22</span> point to v1.0 screenshots, and <span class="r">R21</span> to v1.1 retest screenshots (Appendix E). Text marked <span class="v11">v1.1</span> describes the retest after the fixes. Verdicts:</p>
 <ul>
   <li><span class="badge pass">Pass</span> The expected result was observed.</li>
   <li><span class="badge fail">Fail</span> The expected result was not observed.</li>
@@ -173,96 +183,96 @@ Appendix E: Screenshot Evidence (S01 to S67)</p>
 
 <h3>4.1 Module 1: Authentication and Profile</h3>
 <table>
-  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:30%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
+  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:28%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
   <tbody>
     <tr><td>TC-01</td><td>1.1</td><td>Resident creates an account; lands on Resident home with role STUDENT and 0 XP</td><td>Registered tan.meiqi@siswa.um.edu.my. Invalid email and short password were flagged before submit. The profile shows 0 / 100 XP; the database role is STUDENT. <span class="s">S02, S02b, S03, S04</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-02</td><td>1.1</td><td>Resident signs in; banner "Welcome back, UM Resident"</td><td>Banner shown on sign-in. <span class="s">S01, S21</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-03</td><td>1.2</td><td>Student using the Staff toggle is refused with "Access denied"</td><td>"Access denied: this account is registered as a UM Resident, not Maintenance Staff." <span class="s">S20</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-04</td><td>1.2</td><td>Staff login opens the Operations Queue</td><td>Operations Dispatch opened with Queue, Map, Door QR and Shift tabs. <span class="s">S26</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-05</td><td>1.2</td><td>Admin login shows the Admin Console tab</td><td>Admin tab present, and the console opens. <span class="s">S41, S42</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-06</td><td>1.2</td><td>Staff account using the Resident toggle is routed by its real role</td><td>Routed to Operations with "Welcome back, Maintenance Staff". The code review had flagged this case as at risk. <span class="s">S44</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-07</td><td>1.3</td><td>Profile shows XP, water saved and default college; XP rises by 10 after a report</td><td>After the first report: 35 XP (+10 for the report, +25 for the First Drop badge); college KK8 shown. <span class="s">S04, S10</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-08</td><td>1.3</td><td>My Active Reports lists own tickets with live status and a timeline</td><td>Card on home; tracker shows the Reported, Dispatched, In Repair and Verified timeline. <span class="s">S09, S11, S46</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-09</td><td>1.1</td><td>Signed-in session survives relaunch; Sign Out returns to login</td><td>The session was restored after force-stop and relaunch, and Sign Out from Profile returned to Login. However, signing out after visiting the Verify screen fails (KI-12). <span class="s">S53</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-06</td><td>1.2</td><td>Staff account using the Resident toggle is routed by its real role</td><td>Routed to Operations with "Welcome back, Maintenance Staff". <span class="s">S44</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-07</td><td>1.3</td><td>Profile shows XP, water saved and default college; XP rises by 10 after a report</td><td>After the first report: 35 XP (+10 for the report, +25 for the First Drop badge); college KK8 shown. <span class="v11">v1.1:</span> the same amounts are now written through the XP ledger (probe cases R07 and R23). <span class="s">S04, S10</span> <span class="r">R19</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-08</td><td>1.3</td><td>My Active Reports lists own tickets with live status and a timeline</td><td>Card on home; tracker shows the Reported, Dispatched, In Repair and Verified timeline. <span class="s">S09, S11, S46</span> <span class="r">R09</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-09</td><td>1.1</td><td>Signed-in session survives relaunch; Sign Out returns to login</td><td>The session was restored after force-stop and relaunch, and Sign Out from Profile returned to Login. <span class="v11">v1.1:</span> Sign Out after visiting the Verify screen now also returns to Login, with no PERMISSION_DENIED errors in logcat; several account switches in a row worked (KI-12 fixed). <span class="s">S53</span> <span class="r">R23</span></td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
 
 <h3>4.2 Module 2: Location-Aware Reporting</h3>
 <table>
-  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:30%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
+  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:28%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
   <tbody>
-    <tr><td>TC-10</td><td>2.1</td><td>Staff generates a Door QR sticker in the Door QR tab and exports it as PNG</td><td>QR for KK8 Block B, Level 1 generated; "Share / Save Printable Sticker" opened the Android share sheet with the image. <span class="s">S34, S35</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-11</td><td>2.1</td><td>Resident scans the sticker; building, block and floor are filled</td><td>Not run: needs a physical camera pointed at a printed sticker.</td><td><span class="badge pending">Blocked</span></td></tr>
-    <tr><td>TC-12</td><td>2.1</td><td>A non-JieSync QR code is refused with a clear message</td><td>Not run, for the same reason as TC-11.</td><td><span class="badge pending">Blocked</span></td></tr>
-    <tr><td>TC-13</td><td>2.1</td><td>Submit is blocked until building, block, floor and cubicle are chosen</td><td>Submit stays disabled until a cubicle is picked and the photo is analysed. <span class="s">S05, S06, S07</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-10</td><td>2.1</td><td>Staff generates a Door QR sticker in the Door QR tab and exports it as PNG</td><td>QR for KK8 Block B, Level 1 generated and shared as an image. <span class="v11">v1.1:</span> a sticker can now also name one cubicle. The generated sticker decodes to <code>jiesync://door?zone=KK10&amp;block=Block%20B&amp;floor=Ground%20Floor&amp;stall=Male%20Cubicle%202</code> (<code>evidence/KI-05_cubicle_sticker_decoded.txt</code>). <span class="s">S34, S35</span> <span class="r">R25</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-11</td><td>2.1</td><td>Resident scans the sticker; building, block, floor (and cubicle, if on the sticker) are filled</td><td>Not run: needs a physical camera pointed at a printed sticker. The parsing of entrance and cubicle stickers is covered by <code>DoorQrCodecTest</code>.</td><td><span class="badge pending">Blocked</span></td></tr>
+    <tr><td>TC-12</td><td>2.1</td><td>A non-JieSync QR code is refused with a clear message</td><td>Not run, for the same reason as TC-11. Rejection of foreign and incomplete codes is covered by <code>DoorQrCodecTest</code>.</td><td><span class="badge pending">Blocked</span></td></tr>
+    <tr><td>TC-13</td><td>2.1</td><td>A report cannot be sent until building, block, floor and cubicle are chosen</td><td>v1.0: Submit stayed disabled until a cubicle was picked and the photo analysed. <span class="v11">v1.1:</span> Analyze &amp; Submit is shown once a photo is attached, but tapping it without a cubicle is refused with "Select Building, Block, Floor &amp; Cubicle (or Scan Door QR) first". With the location set, the button sits above the dock. <span class="s">S05, S06, S07</span> <span class="r">R06, R07, R39</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-14</td><td>2.2</td><td>Up to 3 photos attach from camera or gallery; a 4th is not added</td><td>Three gallery photos attached ("Photo Attached (3/3)"); the Add Photo control disappears. <span class="s">S14</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-15</td><td>2.2</td><td>Voice note is transcribed into the notes field ("Voice Added")</td><td>Google speech input transcribed spoken text into the notes field; the chip changed to "Voice Added". <span class="s">S17</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-16</td><td>2.2</td><td>Duplicate Guard: a second resident on the same stall can upvote once for +3 XP</td><td>"Open Ticket Already Exists" card shown; upvote confirmed with +3 XP and the note appended. The button then shows "Upvoted". Minor: the card's upvote count is stale (KI-15). <span class="s">S22, S23, S24</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-16</td><td>2.2</td><td>Duplicate Guard: a second resident on the same stall can upvote once for +3 XP</td><td>"Open Ticket Already Exists" card shown; upvote confirmed with +3 XP and the note appended. <span class="v11">v1.1:</span> the card's count now changes from "0 upvotes" to "1 upvote" and the button to "Already Upvoted ✓" (KI-15 fixed); a second upvote is refused by the rules (probe R12). <span class="s">S22, S23, S24</span> <span class="r">R20, R21</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-17</td><td>2.2</td><td>Three upvotes auto-escalate the ticket to Urgent</td><td>After the 3rd upvote, the database shows <code>urgentDispatch = true</code> and the ticket shows "Escalated" in the staff queue. <span class="s">S25, S27</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-18</td><td>2.3</td><td>In Airplane Mode, Submit saves an offline draft ("Queued offline")</td><td>"No internet: Queued offline (1 pending) and will auto-sync". The form is not cleared afterwards (KI-16). <span class="s">S18</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-19</td><td>2.3</td><td>When the network returns, the draft uploads automatically</td><td>Drafts were uploaded about 2 s after Airplane Mode was turned off. <span class="s">S19</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-18</td><td>2.3</td><td>In Airplane Mode, Submit saves an offline draft ("Queued offline")</td><td>"No internet: Queued offline (1 pending) and will auto-sync". <span class="v11">v1.1:</span> the photo, notes, AI result and cubicle are then cleared, so the same report cannot be sent twice (KI-16 fixed). <span class="s">S18</span> <span class="r">R14, R14a, R15</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-19</td><td>2.3</td><td>When the network returns, the draft uploads automatically</td><td>Drafts were uploaded about 2 s after Airplane Mode was turned off; repeated in v1.1. <span class="s">S19</span> <span class="r">R16</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-20</td><td>2.3</td><td>Two offline drafts both sync as separate tickets</td><td>"Queued offline (2 pending)"; two separate tickets appeared in Firestore after reconnecting. <span class="s">S19</span></td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
 
 <h3>4.3 Module 3: AI Triage</h3>
 <table>
-  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:30%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
+  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:28%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
   <tbody>
-    <tr><td>TC-21</td><td>3.1</td><td>A restroom leak photo returns a fault tag, severity and confidence from Gemini</td><td>Every result was labelled "Offline Smart Estimate". Gemini is not configured and the Cloud Function returns 404 (KI-01). The fallback still returns a tag, severity and confidence. <span class="s">S08</span></td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>TC-22</td><td>3.2</td><td>Severity mapping: overflow Critical, bidet leak High, clogged sink Medium, dry shower High</td><td>Toilet Overflow Critical (1 h SLA), Broken Bidet Leak High, Clogged Sink Medium, Dry Shower High. Observation: "Sink tap leaking continuously" was tagged as a bidet leak. <span class="s">S08b, S12, S19</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-23</td><td>3.1</td><td>A laptop or selfie photo shows the rejection card and Submit stays disabled</td><td>An underwater swimmer photo was accepted as "Broken Bidet Leak, High, 94%". Made-up notes were auto-filled and Submit was enabled (KI-02). <span class="s">S15</span></td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>TC-24</td><td>3.1</td><td>A blank or black photo is rejected as unreadable</td><td>With empty notes, a black photo got "Not a Restroom or Water Facility Photo" and Submit was disabled. With fault words in the notes, the same black photo was accepted (KI-02). <span class="s">S16, S16b</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-25</td><td>3.2</td><td>Editing notes after analysis disables Submit until re-analysis</td><td>Editing the notes greyed out Submit and changed the button to "Re-analyze with Updated Notes". <span class="s">S13</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-21</td><td>3.1</td><td>A restroom leak photo returns a fault tag, severity and confidence from Gemini</td><td>Gemini was never reached. <span class="v11">v1.1:</span> a key is now configured, but Google rejects it (HTTP 400), and the Cloud Function still returns 404 (KI-01). Every result is the on-device estimate, now labelled "On-device estimate (photo not verified)". <span class="s">S08</span> <span class="r">R10, R38</span></td><td><span class="badge fail">Fail</span></td></tr>
+    <tr><td>TC-22</td><td>3.2</td><td>Severity mapping: overflow Critical, bidet leak High, clogged sink Medium, dry shower High</td><td>Toilet Overflow Critical (1 h SLA), Broken Bidet Leak High, Clogged Sink Medium, Dry Shower High. <span class="v11">v1.1:</span> "Sink tap leaking continuously" is now tagged "Leaking Sink Tap", Medium, instead of a bidet leak (observation fixed; <code>NoteFaultClassifierTest</code>). <span class="s">S08b, S12, S19</span> <span class="r">R10</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-23</td><td>3.1</td><td>A laptop or selfie photo shows the rejection card and Submit stays disabled</td><td>v1.0: a swimmer photo was accepted as "Broken Bidet Leak, High, 94%" with made-up notes. <span class="v11">v1.1:</span> the same photo is still accepted, but as "photo not verified, 45% confidence", with no invented notes and the heading "Estimated Severity (staff will confirm)" (KI-02 reduced). Rejecting it needs Gemini. <span class="s">S15</span> <span class="r">R12</span></td><td><span class="badge fail">Fail</span></td></tr>
+    <tr><td>TC-24</td><td>3.1</td><td>A blank or black photo is rejected as unreadable</td><td>With empty notes, a black photo was rejected. <span class="v11">v1.1:</span> it is now also rejected when the notes name a fault, because the photo is checked before the notes (KI-02). <span class="s">S16, S16b</span> <span class="r">R11</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-25</td><td>3.2</td><td>Editing notes after analysis means the old result is not submitted; the next submit re-analyses with the new notes</td><td>v1.0: editing the notes disabled Submit until re-analysis. <span class="v11">v1.1</span> (behaviour changed by KI-05): editing the notes discards the result, shows "Re-analyze with Updated Notes", and the main button returns to "Analyze &amp; Submit". Tapping it re-ran the analysis with the new notes: the ticket was saved as "Toilet Overflow", not the stale "Clogged Sink". <span class="s">S13</span> <span class="r">R38</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-26</td><td>3.3</td><td>An urgent leak appears at the top of Priority Dispatch</td><td>The Critical overflow is listed first as "#1 TOP PRIORITY, P1 Critical". <span class="s">S26</span></td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
 
 <h3>4.4 Module 4: Dispatch and Lifecycle</h3>
 <table>
-  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:30%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
+  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:28%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
   <tbody>
     <tr><td>TC-27</td><td>4.1</td><td>Priority Dispatch shows P1 to P4 badges ordered by severity and SLA</td><td>The queue lists P1 Critical tickets first (shortest SLA first), then P2 High, then P3 Medium (Escalated). <span class="s">S26, S27</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-28</td><td>4.1</td><td>Assigned to Me lists only the signed-in staff member's tickets</td><td>The filter shows the one ticket accepted by Staff One. <span class="s">S30</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-29</td><td>4.2</td><td>Accept and Dispatch sets DISPATCHED; reporter's tracker updates live</td><td>Confirmation dialog, then "Ticket dispatched"; the reporter's tracker moved to Dispatched without a refresh. <span class="s">S28, S29</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-30</td><td>4.2</td><td>Start Repair sets IN_REPAIR</td><td>Status chip shows "In Repair", and the action changes to Upload Proof. <span class="s">S31</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-31</td><td>4.2</td><td>Upload Proof with a contractor note sets PENDING_VERIFICATION; note visible to reporter</td><td>Note "Replaced flush valve and tested 3 flushes, no overflow" and a gallery photo uploaded. The reporter sees Pending Verification and the note. <span class="s">S32, S33, S46, S48</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-31</td><td>4.2</td><td>Upload Proof with a contractor note sets PENDING_VERIFICATION; note visible to reporter</td><td>Note "Replaced flush valve and tested 3 flushes, no overflow" and a gallery photo uploaded. The reporter sees Pending Verification and the note. <span class="s">S32, S33, S46, S48</span> <span class="r">R17</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-32</td><td>4.2</td><td>A second staff member cannot act on a ticket another staff member accepted</td><td>Staff Two sees "Assigned to QA" and the action is disabled. A direct REST update by Staff Two was refused with HTTP 403. <span class="s">S36</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-33</td><td>4.2</td><td>Release Ticket returns it to REPORTED</td><td>"Ticket released to queue"; status Reported, assignee cleared. <span class="s">S37, S38</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-34</td><td>4.2</td><td>Dismiss Invalid closes the ticket as "Dismissed / Invalid" with 0 L credited</td><td>Reason "No issue found on inspection". The database shows RESOLVED with resolution DISMISSED_INVALID; the reporter got 0 L. <span class="s">S39, S40</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-35</td><td>4.1</td><td>Resolved Today card opens a list of today's resolved tickets and water saved</td><td>The list opens and shows the dismissed ticket with its note. <span class="s">S40</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-36</td><td>4.3</td><td>Reporter is notified of each status change, with the app in background and when closed</td><td>With the app in the background, "Ticket update: Dispatched" and "In Repair" notifications arrived. With the app swiped away, nothing arrived, because the Cloud Function and FCM sender are not deployed (KI-04). <span class="s">S60, S61</span></td><td><span class="badge risk">Partial</span></td></tr>
+    <tr><td>TC-36</td><td>4.3</td><td>Reporter is notified of each status change, with the app in background and when closed</td><td>In the background, "Dispatched" and "In Repair" notifications arrived (v1.0). <span class="v11">v1.1:</span> with the app swiped away, the new background check posted "Dispatched", "In Repair" and "Pending Verification" notifications (KI-04 reduced). The check runs every 15 minutes, so a closed-app notification can arrive up to about 15 minutes late; instant push still needs the Cloud Function. <span class="s">S60, S61</span> <span class="r">R26</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-37</td><td>4</td><td>Admin Console shows SDG 6 analytics and can assign STAFF to @um.edu.my accounts</td><td>The console shows the water saved, SLA, active-queue and facility watchlist panels. "Set Staff" on qa.newhire@um.edu.my changed the role to STAFF, and that account then opened Operations. <span class="s">S42, S43</span></td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
 
 <h3>4.5 Module 5: Verification and Impact</h3>
 <table>
-  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:30%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
+  <thead><tr><th style="width:7%">ID</th><th style="width:6%">FR</th><th style="width:28%">Test case and expected result</th><th>Observed result and evidence</th><th style="width:9%">Verdict</th></tr></thead>
   <tbody>
-    <tr><td>TC-38</td><td>5.1</td><td>Reporter closes their own fixed ticket in one tap ("Fix Verified and Ticket Closed, +5 XP")</td><td>Verify banner, then the before/after comparison, then Confirm Fixed. The banner read "Fix Verified &amp; Ticket Closed, +5 XP"; 2,818 L was credited. <span class="s">S45, S47, S48, S49</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-39</td><td>5.1</td><td>Two peers: first vote shows "1/2 Confirmed", second closes the ticket</td><td>Peer A: "Vote Recorded (1/2 Confirmed)". Peer B: "Fix Verified &amp; Ticket Closed". The reporter was credited 2,856 L. <span class="s">S51, S52, S55a, S55</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-40</td><td>5.1</td><td>Repeat votes and staff self-verification are refused</td><td>Peer A's second visit shows "You already confirmed this repair" with both buttons disabled. A REST verify by the assigned staff member was refused with HTTP 403. <span class="s">S54</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-41</td><td>5.1</td><td>Still Broken reopens the ticket as REPORTED and Urgent</td><td>The database shows REPORTED, <code>urgentDispatch = true</code>, <code>reopenCount = 1</code>. Observation: the ticket stays assigned to the previous staff member. <span class="s">S50</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-42</td><td>5.2</td><td>Water saved is credited on closure; dry or no-water faults add 0 L</td><td>Closed leak tickets credited 2.8 to 2.9 kL to the reporter, and a dismissed ticket credited 0 L. The 0 L result for dry faults is covered by unit tests, not by a device run. <span class="s">S49, S58</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-38</td><td>5.1</td><td>Reporter closes their own fixed ticket in one tap ("Fix Verified and Ticket Closed, +5 XP")</td><td>Verify banner, then the before/after comparison, then Confirm Fixed; 2,818 L was credited. <span class="v11">v1.1:</span> the banner reads "1 Repair Needs Your Verification" for a single ticket, and the Verify screen subtitle now states the real rule, "reporter or 2 residents confirm". <span class="s">S45, S47, S48, S49</span> <span class="r">R17, R17b</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-39</td><td>5.1</td><td>Two peers: first vote shows "1/2 Confirmed", second closes the ticket</td><td>Repeated in v1.1: Peer A "1/2 Confirmed", Peer B sees 1/2 and closes the ticket. After voting, the home banner no longer asks the same resident again. The reporter was credited 2,878 L and, on their next sign-in, the Water Saver badge (+100 XP) (KI-13 fixed). <span class="s">S51, S52, S55a, S55</span> <span class="r">R18, R27 to R31</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-40</td><td>5.1</td><td>Repeat votes and staff self-verification are refused</td><td>Peer A's second visit shows "You already confirmed this repair" with both buttons disabled. A REST verify by the assigned staff member was refused with HTTP 403. The banner is no longer shown to the assigned staff member. <span class="s">S54</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-41</td><td>5.1</td><td>Still Broken reopens the ticket as REPORTED and Urgent, back in the shared queue</td><td>The database shows REPORTED, <code>urgentDispatch = true</code>, <code>reopenCount = 1</code>. <span class="v11">v1.1:</span> the assignee and dispatch time are cleared, so the ticket returns to the shared queue unassigned (observation fixed). The rules refuse a reopen that keeps the old assignee (probe R16). <span class="s">S50</span> <span class="r">R22, R24</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-42</td><td>5.2</td><td>Water saved is credited on closure; dry or no-water faults add 0 L</td><td>Closed leak tickets credited 2.8 to 2.9 kL to the reporter, and a dismissed ticket credited 0 L. 0 L for dry faults is covered by unit tests. <span class="v11">v1.1:</span> the rules cap one ticket's estimate at 2,880 L and let the reporter claim it only once (probes R13, R19 to R21). Section 7.2 explains the figure. <span class="s">S49, S58</span> <span class="r">R31</span></td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-43</td><td>5.3</td><td>Heatmap pins match open tickets per zone; tapping opens facility details</td><td>KK8 shows the urgent pin and "1 active issue", which matches the database; the details sheet lists the ticket. <span class="s">S56, S57</span></td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-44</td><td>5.3</td><td>Individual and Hostel/Faculty leaderboards update after XP events</td><td>The Individual and Hostels tabs re-ranked after upvotes and closures (KK8 first). See KI-13 for a missing badge award. <span class="s">S58, S59</span></td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-44</td><td>5.3</td><td>Individual and Hostel/Faculty leaderboards update after XP events</td><td>The Individual and Hostels tabs re-ranked after upvotes and closures. <span class="v11">v1.1:</span> rechecked after the move to the XP ledger. <span class="s">S58, S59</span> <span class="r">R32</span></td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
 
 <h3>4.6 Functional summary</h3>
 <table>
-  <thead><tr><th>Module</th><th class="num">Cases</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Partial</th><th class="num">Blocked</th></tr></thead>
+  <thead><tr><th>Module</th><th class="num">Cases</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Partial</th><th class="num">Blocked</th><th>Change from v1.0</th></tr></thead>
   <tbody>
-    <tr><td>1. Authentication and Profile</td><td class="num">9</td><td class="num">9</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
-    <tr><td>2. Location-Aware Reporting</td><td class="num">11</td><td class="num">9</td><td class="num">0</td><td class="num">0</td><td class="num">2</td></tr>
-    <tr><td>3. AI Triage</td><td class="num">6</td><td class="num">4</td><td class="num">2</td><td class="num">0</td><td class="num">0</td></tr>
-    <tr><td>4. Dispatch and Lifecycle</td><td class="num">11</td><td class="num">10</td><td class="num">0</td><td class="num">1</td><td class="num">0</td></tr>
-    <tr><td>5. Verification and Impact</td><td class="num">7</td><td class="num">7</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
-    <tr><th>Total</th><th class="num">44</th><th class="num">39</th><th class="num">2</th><th class="num">1</th><th class="num">2</th></tr>
+    <tr><td>1. Authentication and Profile</td><td class="num">9</td><td class="num">9</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>TC-09 caveat removed (KI-12)</td></tr>
+    <tr><td>2. Location-Aware Reporting</td><td class="num">11</td><td class="num">9</td><td class="num">0</td><td class="num">0</td><td class="num">2</td><td>Minor defects in TC-16 and TC-18 fixed</td></tr>
+    <tr><td>3. AI Triage</td><td class="num">6</td><td class="num">4</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td>No change; fallback made safer</td></tr>
+    <tr><td>4. Dispatch and Lifecycle</td><td class="num">11</td><td class="num">11</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>TC-36 Partial to Pass</td></tr>
+    <tr><td>5. Verification and Impact</td><td class="num">7</td><td class="num">7</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>Badge and reopen observations fixed</td></tr>
+    <tr><th>Total</th><th class="num">44</th><th class="num">40</th><th class="num">2</th><th class="num">0</th><th class="num">2</th><th>v1.0: 39 / 2 / 1 / 2</th></tr>
   </tbody>
 </table>
-<p>Both failures and the partial result come from backend setup, not app logic: no Gemini key, and Cloud Functions not deployed. Configuring them should turn TC-21, TC-23 and TC-36 into passes, but they must be re-tested once configured. TC-06, which the code review had flagged as at risk, passed on the device.</p>
+<p>The two remaining failures, TC-21 and TC-23, both need Gemini to look at the photo. They depend on backend setup, not app logic: a valid Gemini key, or the deployed Cloud Function. They must be re-run once that is in place.</p>
 
 <!-- ============ 5 ============ -->
 <h2 class="pb">5. NFR 1: Performance and 100-User Load Test</h2>
@@ -271,189 +281,232 @@ Appendix E: Screenshot Evidence (S01 to S67)</p>
 <h3>5.1 Method</h3>
 <ul>
   <li><b>Tool:</b> a purpose-built Node.js script, <code>loadtest/nfr1-load-test.mjs</code>, with no external dependencies. It talks to Firebase over its REST interface.</li>
-  <li><b>Realism:</b> a "dashboard load" sends, in parallel, the same four queries the app runs when it opens: the user's profile, the top 60 users by XP, all active tickets, and the user's latest 30 reports. A "report submit" creates one ticket with the same fields the app writes, including a photo thumbnail.</li>
+  <li><b>Realism:</b> a "dashboard load" sends, in parallel, the same four queries the app runs when it opens: the user's profile, the top 60 users by XP, the active tickets, and the user's latest 30 reports. A "report submit" makes the same writes as the app.</li>
   <li><b>Load:</b> 100 virtual users, each with its own signed-in account, fire at the same instant; repeated for 3 rounds (300 samples per operation). The database is reset before each run.</li>
-  <li><b>Target:</b> the Firebase Local Emulator Suite enforcing the project's real security rules, so rule-evaluation cost is included.</li>
+  <li><b>Target:</b> the Firebase Local Emulator Suite enforcing the project's security rules, so rule-evaluation cost is included.</li>
   <li><b>Pass rule:</b> 95th-percentile latency (p95) under 3,000 ms with zero errors.</li>
-  <li><b>Scenarios:</b> (A) photos embedded in Firestore as base64 text, about 60 KB each, which is what the app does when Cloud Storage is not enabled; (B) photos stored in Cloud Storage, so tickets carry only a link.</li>
+  <li><b>Scenarios:</b>
+    <ul>
+      <li>A (v1.0 build): photos embedded in the ticket as base64 text, about 60 KB each, which the app did when Cloud Storage was not enabled; unbounded active-ticket query.</li>
+      <li>B (v1.0 build): photos in Cloud Storage, so tickets carry only a link.</li>
+      <li>C (v1.1 build, after the KI-03 fix): without Cloud Storage, each 60 KB photo goes into its own <code>ticketPhotos</code> document and the ticket stores only a link; the active-ticket query is limited to 200. Submit writes the photo, then the ticket, its XP ledger entry and the profile counters in one batch. A third operation, "photo view", reads one photo, as when a resident opens a ticket.</li>
+    </ul>
+  </li>
 </ul>
 
 <h3>5.2 Results</h3>
 <table>
   <thead><tr><th>Scenario</th><th>Operation</th><th class="num">Requests</th><th class="num">Errors</th><th class="num">p50 (ms)</th><th class="num">p90 (ms)</th><th class="num">p95 (ms)</th><th class="num">Max (ms)</th><th class="num">% &lt; 3 s</th><th>Verdict</th></tr></thead>
   <tbody>
-    <tr><td rowspan="2">A. Photos in Firestore</td><td>Dashboard load</td><td class="num">300</td><td class="num">0</td><td class="num">5,815</td><td class="num">17,175</td><td class="num"><b>17,703</b></td><td class="num">18,162</td><td class="num">36.0%</td><td><span class="badge fail">Fail</span></td></tr>
+    <tr><td rowspan="2">A. v1.0, photos inside tickets</td><td>Dashboard load</td><td class="num">300</td><td class="num">0</td><td class="num">5,815</td><td class="num">17,175</td><td class="num"><b>17,703</b></td><td class="num">18,162</td><td class="num">36.0%</td><td><span class="badge fail">Fail</span></td></tr>
     <tr><td>Submit report</td><td class="num">300</td><td class="num">0</td><td class="num">664</td><td class="num">2,035</td><td class="num"><b>2,344</b></td><td class="num">4,762</td><td class="num">95.3%</td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td rowspan="2">B. Photos in Cloud Storage</td><td>Dashboard load</td><td class="num">300</td><td class="num">0</td><td class="num">674</td><td class="num">825</td><td class="num"><b>867</b></td><td class="num">915</td><td class="num">100.0%</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td rowspan="2">B. v1.0, photos in Cloud Storage</td><td>Dashboard load</td><td class="num">300</td><td class="num">0</td><td class="num">674</td><td class="num">825</td><td class="num"><b>867</b></td><td class="num">915</td><td class="num">100.0%</td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>Submit report</td><td class="num">300</td><td class="num">0</td><td class="num">181</td><td class="num">329</td><td class="num"><b>346</b></td><td class="num">639</td><td class="num">100.0%</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td rowspan="3">C. v1.1, photos in <code>ticketPhotos</code>, query limit 200</td><td>Dashboard load</td><td class="num">300</td><td class="num">0</td><td class="num">1,306</td><td class="num">1,472</td><td class="num"><b>1,558</b></td><td class="num">1,623</td><td class="num">100.0%</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Submit report</td><td class="num">300</td><td class="num">0</td><td class="num">459</td><td class="num">706</td><td class="num"><b>792</b></td><td class="num">877</td><td class="num">100.0%</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Photo view</td><td class="num">300</td><td class="num">0</td><td class="num">107</td><td class="num">184</td><td class="num"><b>320</b></td><td class="num">339</td><td class="num">100.0%</td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
-<p class="caption">Table 5.1: Latency for 100 concurrent users over 3 rounds, run on 4 December 2026. Raw samples and per-request graphs: <code>loadtest/results/</code>.</p>
+<p class="caption">Table 5.1: Latency for 100 concurrent users over 3 rounds, 4 December 2026. A and B: <code>loadtest/results/2026-12-04T02-47-44_emulator</code> and <code>…02-47-47_emulator</code>. C: <code>…09-10-28_emulator</code>.</p>
 
-<svg viewBox="0 0 640 210" width="100%" role="img" aria-label="p95 latency by scenario against the 3 second threshold" style="font-family: 'Times New Roman', serif;">
+<svg viewBox="0 0 640 282" width="100%" role="img" aria-label="p95 latency by scenario against the 3 second threshold" style="font-family: 'Times New Roman', serif;">
   <text x="0" y="14" font-size="13" font-weight="bold">Figure 5.1: p95 latency against the 3-second requirement</text>
   <g font-size="12">
-    <text x="200" y="52" text-anchor="end">A. Dashboard (photos in Firestore)</text>
+    <text x="200" y="52" text-anchor="end">A. Dashboard (v1.0, photos in tickets)</text>
     <rect x="210" y="40" width="393.4" height="18" fill="#c0392b"/><text x="590" y="53" fill="#fff" font-weight="bold" text-anchor="end">17,703 ms</text>
-    <text x="200" y="88" text-anchor="end">A. Submit (photos in Firestore)</text>
+    <text x="200" y="88" text-anchor="end">A. Submit (v1.0, photos in tickets)</text>
     <rect x="210" y="76" width="52.1" height="18" fill="#2e7d32"/><text x="284" y="89">2,344 ms</text>
     <text x="200" y="124" text-anchor="end">B. Dashboard (Cloud Storage)</text>
     <rect x="210" y="112" width="19.3" height="18" fill="#2e7d32"/><text x="235" y="125">867 ms</text>
     <text x="200" y="160" text-anchor="end">B. Submit (Cloud Storage)</text>
     <rect x="210" y="148" width="7.7" height="18" fill="#2e7d32"/><text x="224" y="161">346 ms</text>
+    <text x="200" y="196" text-anchor="end" font-weight="bold">C. Dashboard (v1.1 fix)</text>
+    <rect x="210" y="184" width="34.6" height="18" fill="#2e7d32"/><text x="284" y="197" font-weight="bold">1,558 ms</text>
+    <text x="200" y="232" text-anchor="end" font-weight="bold">C. Submit (v1.1 fix)</text>
+    <rect x="210" y="220" width="17.6" height="18" fill="#2e7d32"/><text x="284" y="233" font-weight="bold">792 ms</text>
   </g>
-  <line x1="276.7" y1="30" x2="276.7" y2="176" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="5 3"/>
-  <text x="280" y="190" font-size="11" fill="#c0392b">3,000 ms limit</text>
-  <line x1="210" y1="176" x2="610" y2="176" stroke="#555"/>
-  <text x="210" y="204" font-size="11" fill="#444">0</text><text x="610" y="204" font-size="11" fill="#444" text-anchor="end">18,000 ms</text>
+  <line x1="276.7" y1="30" x2="276.7" y2="248" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="280" y="262" font-size="11" fill="#c0392b">3,000 ms limit</text>
+  <line x1="210" y1="248" x2="610" y2="248" stroke="#555"/>
+  <text x="210" y="276" font-size="11" fill="#444">0</text><text x="610" y="276" font-size="11" fill="#444" text-anchor="end">18,000 ms</text>
 </svg>
 
 <h3>5.3 Analysis</h3>
-<p>With photos in Cloud Storage, both operations meet the requirement by a wide margin: all 600 requests finished in under one second. With photos embedded in Firestore, report submission still meets the requirement at p95, but the dashboard fails badly. The cause is the dashboard's design. It listens to <i>every</i> active ticket with no limit, so each user downloads every embedded photo each time the dashboard opens, and the cost grows with the number of active tickets. Each round added 100 new tickets, so the effect is visible round by round:</p>
+<p>In v1.0, the dashboard failed when photos were stored inside the tickets. It listened to <i>every</i> active ticket with no limit, so each user downloaded every embedded photo each time the dashboard opened, and the cost grew with the number of tickets (KI-03). The v1.1 fix moves photos into their own documents, loaded only when a photo is shown, and limits the active-ticket query to 200. Each round added 100 tickets, and Table 5.2 shows that the dashboard time no longer grows with them:</p>
 <table>
-  <thead><tr><th>Scenario A round</th><th class="num">Active tickets seen (approx.)</th><th class="num">Dashboard p50 (ms)</th><th class="num">Dashboard p95 (ms)</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Round</th><th class="num">Tickets created in earlier rounds</th><th class="num">A (v1.0) dashboard p95 (ms)</th><th class="num">C (v1.1) dashboard p95 (ms)</th><th>C verdict</th></tr></thead>
   <tbody>
-    <tr><td>Round 1</td><td class="num">40</td><td class="num">1,931</td><td class="num">2,364</td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>Round 2</td><td class="num">140</td><td class="num">5,815</td><td class="num">6,851</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>Round 3</td><td class="num">240</td><td class="num">16,466</td><td class="num">18,072</td><td><span class="badge fail">Fail</span></td></tr>
+    <tr><td>Round 1</td><td class="num">0</td><td class="num">2,364</td><td class="num">1,469</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Round 2</td><td class="num">100</td><td class="num">6,851</td><td class="num">1,602</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Round 3</td><td class="num">200</td><td class="num">18,072</td><td class="num">1,458</td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
-<p class="caption">Table 5.2: Scenario A dashboard latency by round, computed from <code>samples.csv</code>.</p>
-<p>The device run confirmed that scenario A is what really happens without Cloud Storage. Logcat showed "Storage unavailable, using compact Firestore photo fallback". The photo was stored as a base64 text field of about 17 KB, and the ticket document was about 35 KB (KI-03).</p>
+<p class="caption">Table 5.2: Dashboard p95 by round, computed from each run's <code>samples.csv</code>.</p>
+<p>Scenario C is slower than B. For submit this is expected, because C makes two writes (the photo, then the batch with the XP ledger entry) instead of one. The dashboard difference was not investigated further; the runs were made hours apart on the same machine. Both are well under the limit. One trade-off: if more than 200 tickets are open at the same time, the resident map and the duplicate check see only 200 of them. That is far above what a single campus is likely to have open, but the limit should be raised, or paging added, if UM-wide use grows.</p>
 
 <h3>5.4 On-device timings</h3>
 <table>
-  <thead><tr><th>Measurement</th><th>Method</th><th>Runs (ms)</th><th class="num">Median</th></tr></thead>
+  <thead><tr><th style="width:24%">Measurement</th><th>Method</th><th>Runs (ms)</th><th class="num">Median</th></tr></thead>
   <tbody>
-    <tr><td>Cold start to dashboard (TC-45)</td><td><code>adb shell am start -W</code>, app force-stopped before each run, signed-in resident</td><td>3,589 / 2,918 / 3,249 / 2,747 / 3,157</td><td class="num"><b>3,157</b></td></tr>
-    <tr><td>Submit to server write (TC-46)</td><td>Time from tapping Submit to the ticket's <code>createdAt</code> on the server, one gallery photo</td><td>1,928</td><td class="num"><b>1,928</b></td></tr>
+    <tr><td>Cold start to dashboard (TC-45), v1.0</td><td rowspan="2"><code>adb shell am start -W</code>, app force-stopped before each run, signed-in resident</td><td>3,589 / 2,918 / 3,249 / 2,747 / 3,157</td><td class="num">3,157</td></tr>
+    <tr><td>Cold start (TC-45), v1.1</td><td>3,068 / 4,616 / 3,048 / 2,952 / 3,007 / 3,042 / 3,373</td><td class="num"><b>3,048</b></td></tr>
+    <tr><td>Submit to server write (TC-46), v1.0</td><td>Tap on Submit (analysis already done) to the ticket's <code>createdAt</code> on the server, one gallery photo</td><td>1,928</td><td class="num">1,928</td></tr>
+    <tr><td>Analyze &amp; Submit to server write (TC-46), v1.1</td><td>One tap now runs the analysis and submits. Tap to the ticket's <code>createdAt</code>, one gallery photo</td><td>3,725 (first report in a session); 942 (next report)</td><td class="num">&ndash;</td></tr>
   </tbody>
 </table>
-<p>Cold start was just over 3 s in three of the five runs. The emulator renders in software (SwiftShader) and includes first-run map tile loading, so a real phone is expected to be faster. The result is recorded as borderline until it is measured on a phone.</p>
+<p>The first report of a session took 3.7 s because the app first tried, and waited for, three services that are not set up: the AI Cloud Function (404), Gemini with the rejected key (400) and Cloud Storage (404). Before the session fix it took 4.4 s. The app now remembers these failures for the rest of the session, so the next report took 0.94 s. Once a valid Gemini key is configured, the Gemini response time is added instead, so TC-46 must be re-measured then. Cold start is unchanged within the emulator's noise and remains borderline; the emulator renders in software and includes first-run map tile loading.</p>
 
 <table>
-  <thead><tr><th style="width:8%">ID</th><th>Test case</th><th style="width:34%">Result</th><th style="width:10%">Status</th></tr></thead>
+  <thead><tr><th style="width:8%">ID</th><th>Test case</th><th style="width:40%">Result</th><th style="width:10%">Status</th></tr></thead>
   <tbody>
-    <tr><td>TC-45</td><td>Dashboard cold-start time, under 3 s</td><td>Median 3,157 ms on the emulator (software GPU)</td><td><span class="badge risk">Borderline</span></td></tr>
-    <tr><td>TC-46</td><td>Report submit time, under 3 s</td><td>1,928 ms tap to server write</td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-47</td><td>100-user load test, photos in Firestore</td><td>Dashboard p95 17,703 ms</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>TC-48</td><td>100-user load test, photos in Cloud Storage</td><td>Dashboard p95 867 ms; submit p95 346 ms</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-45</td><td>Dashboard cold-start time, under 3 s</td><td>Median 3,048 ms on the emulator (software GPU); to be measured on a phone</td><td><span class="badge risk">Borderline</span></td></tr>
+    <tr><td>TC-46</td><td>Report submit time, under 3 s</td><td>942 ms normally; 3,725 ms for the first report in a session while AI and Storage are not set up</td><td><span class="badge risk">Partial</span></td></tr>
+    <tr><td>TC-47</td><td>100-user load test without Cloud Storage</td><td>v1.0 (A): dashboard p95 17,703 ms. <span class="v11">v1.1 (C):</span> dashboard p95 1,558 ms; submit p95 792 ms</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-48</td><td>100-user load test, photos in Cloud Storage</td><td>Dashboard p95 867 ms; submit p95 346 ms (v1.0 run; the v1.1 change only makes the query smaller)</td><td><span class="badge pass">Pass</span></td></tr>
     <tr><td>TC-49</td><td>100-user live read-only test against the real database</td><td>Not run: needs a live test account and the team's agreement to use production quota</td><td><span class="badge pending">Not run</span></td></tr>
   </tbody>
 </table>
-<p><b>Conclusion:</b> NFR 1 is met on condition that Cloud Storage is enabled for the Firebase project. Adding a limit to the active-tickets query would remove the remaining dependence on ticket volume.</p>
+<p><b>Conclusion:</b> the backend now meets NFR 1 with or without Cloud Storage. On the device, report submission meets it except for the first report of a session while the AI and Storage services are unreachable. A further improvement would be to submit the ticket first and run the AI triage afterwards, so that submit time no longer depends on the AI response.</p>
 
 <!-- ============ 6 ============ -->
 <h2 class="pb">6. NFR 2: Usability and Accessibility</h2>
 <p><b>Requirement:</b> the interface shall follow clean UI/UX guidelines, support light and dark modes, meet accessible contrast ratios, and need no more than 3 taps to complete a report.</p>
 
 <h3>6.1 Tap count (TC-50)</h3>
-<p>Counted on the device for a resident whose building is pre-filled from their profile, using a gallery photo:</p>
-<ol>
-  <li>Report tab</li>
-  <li>Block chip</li>
-  <li>Block option</li>
-  <li>Floor chip</li>
-  <li>Floor option</li>
-  <li>Cubicle chip</li>
-  <li>Cubicle option</li>
-  <li>Photo (camera or gallery, plus one confirmation inside the picker)</li>
-  <li>Analyze Photo + Notes with Gemini AI</li>
-  <li>Submit Incident</li>
-</ol>
-<p>This is about 10 taps; with a Door QR scan it is about 9, because the scan fills building, block and floor but the cubicle still has to be picked. The 3-tap target is not met. Two code changes would bring the flow close to the target: run the analysis automatically on Submit (the code already has an unused option for this), and include the cubicle in the QR sticker. Alternatively, the team can restate the requirement, for example "3 taps after the photo is taken", with a justification.</p>
-
-<h3>6.2 Light and dark mode (TC-51, TC-52)</h3>
-<p><b>Dark mode crashes the app (critical).</b> With the system set to dark mode (<code>cmd uimode night yes</code>), launching JieSync shows "JieSync keeps stopping" (S62). Logcat shows an <code>InflateException</code> on the <code>BottomNavigationView</code> in <code>activity_main.xml</code> line 52, caused by <code>Resources$NotFoundException: Resource ID #0x0</code>. The likely cause:</p>
+<p>Three changes shorten the flow (KI-05):</p>
 <ul>
-  <li><code>values-night/themes.xml</code> sets <code>android:textColorSecondary</code> (and related attributes) to raw hex values.</li>
-  <li><code>color/nav_item_tint.xml</code> reads that attribute through <code>?android:attr/textColorSecondary</code>, which then resolves to no resource.</li>
+  <li>Analyze and Submit are one button: "Analyze &amp; Submit" runs the AI and, if the photo is accepted, submits straight away.</li>
+  <li>A door sticker can name a cubicle, so a scan fills building, block, floor and cubicle.</li>
+  <li>The phone remembers the block and floor last used in each building.</li>
 </ul>
-<p>Pointing those theme items at <code>@color/</code> resources should fix the crash. Dark-mode contrast could not be assessed until it is fixed.</p>
-<p><b>Light-mode contrast.</b> Contrast ratios were calculated with the WCAG 2.1 formula from the app's colour resources, against the AA minimum of 4.5 : 1 for normal text:</p>
+<p>Counted as in v1.0, where choosing a photo counts as one step although the camera or picker needs one confirmation inside it:</p>
 <table>
-  <thead><tr><th>Foreground on background</th><th>Where used</th><th class="num">Ratio</th><th>AA (4.5 : 1)</th></tr></thead>
+  <thead><tr><th style="width:28%">Path</th><th>Steps</th><th class="num" style="width:12%">Taps incl. Report tab</th><th class="num" style="width:12%">From the Report screen</th></tr></thead>
   <tbody>
-    <tr><td><code>dark_slate</code> on app background</td><td>Headings and body text</td><td class="num">16.33</td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td><code>slate_gray</code> on white cards</td><td>Secondary text on cards</td><td class="num">4.76</td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td><code>slate_gray</code> on app background</td><td>Subtitles on the page background</td><td class="num">4.35</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>Cobalt <code>#007AFF</code> on white</td><td>Links, "Track Progress", "Verify"</td><td class="num">4.02</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>Emerald <code>#10B981</code> text on white or background</td><td>"Campus Live, 99% Operational", "Healthy", "Water Scout"</td><td class="num">2.32 to 2.54</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>White on emerald <code>#10B981</code></td><td>Submit Incident, Confirm Fixed, Set Staff buttons</td><td class="num">2.54</td><td><span class="badge fail">Fail</span></td></tr>
+    <tr><td>v1.0 flow, for comparison</td><td>Report tab, Block (2), Floor (2), Cubicle (2), Photo, Analyze, Submit</td><td class="num">10</td><td class="num">9</td></tr>
+    <tr><td>1. First report from a building</td><td>Report tab, Block (2), Floor (2), Cubicle (2), Photo, Analyze &amp; Submit</td><td class="num">9</td><td class="num">8</td></tr>
+    <tr><td>2. Returning resident, no sticker</td><td>Report tab, Cubicle (2), Photo, Analyze &amp; Submit</td><td class="num">5</td><td class="num">4</td></tr>
+    <tr><td>3. Cubicle sticker on the door</td><td>Report tab, Scan Door QR, Photo, Analyze &amp; Submit</td><td class="num">4</td><td class="num"><b>3</b></td></tr>
   </tbody>
 </table>
-<p>Darkening the emerald to about <code>#047857</code> (5.5 : 1 with white) and the cobalt to about <code>#0062CC</code> would make all of these pass.</p>
+<p>The 3-tap target is reached from the Report screen only on path 3, which needs cubicle stickers on the doors. Path 3 was checked by decoding a generated cubicle sticker (R25) and by unit tests, but not with a camera (TC-11). The Report screen's subtitle used to promise "submit in 3 taps"; it now reads "Scan door QR, add a photo, then Analyze &amp; Submit", which is true on every path. TC-50 is Partial. The team should either print cubicle stickers for the demo restroom or restate the requirement, for example "3 taps from the Report screen when a cubicle sticker is scanned".</p>
+
+<h3>6.2 Light and dark mode (TC-51, TC-52)</h3>
+<p><b>Dark mode is fixed (KI-11).</b> v1.0 crashed on launch in dark mode with an <code>InflateException</code> in <code>BottomNavigationView</code> (S62). The cause was raw hex colours for <code>android:textColorSecondary</code> and related items in <code>values-night/themes.xml</code>, which <code>color/nav_item_tint.xml</code> could not resolve. Every theme colour is now an <code>@color/</code> reference. In v1.1 the app opens and works in dark mode: Login, Home, Report and Profile were checked (R01 to R04), with no crash in logcat.</p>
+<p><b>Contrast (KI-14).</b> Ratios were calculated with the WCAG 2.1 formula from the app's colour resources, against the AA minimum of 4.5 : 1 for normal text. Text colours are now separate from button fill colours, so each can be tuned for its own background. In dark mode the brand text colours are lightened, and the button fills stay dark so white labels keep their contrast.</p>
+<table>
+  <thead><tr><th>Mode</th><th>Foreground on background</th><th>Where used</th><th class="num">v1.0</th><th class="num">v1.1</th><th>AA</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="6">Light</td><td><code>dark_slate</code> on app background</td><td>Headings and body text</td><td class="num">16.33</td><td class="num">16.33</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td><code>slate_gray</code> <code>#5B6878</code> on white / app background / header tint</td><td>Secondary text, subtitles</td><td class="num">4.35 to 4.76</td><td class="num">4.79 to 5.68</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Cobalt <code>#0062CC</code> on white / header tint</td><td>Links, "Track Progress", "Verify"</td><td class="num">4.02</td><td class="num">4.90 to 5.80</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Emerald <code>#047857</code> on white / background / header tint</td><td>"Campus Live", "Healthy", "Water Scout"</td><td class="num">2.32 to 2.54</td><td class="num">4.63 to 5.48</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>White on emerald, cobalt and amber button fills</td><td>Analyze &amp; Submit, Confirm Fixed, Set Staff, selected chips</td><td class="num">2.54</td><td class="num">5.02 to 5.80</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Amber pill text <code>#B45309</code></td><td>Medium severity, warnings</td><td class="num">&ndash;</td><td class="num">4.51 on its tinted pill</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td rowspan="5">Dark</td><td>Primary text <code>#F9FAFB</code> on background / card</td><td>Headings and body text</td><td class="num">crash</td><td class="num">16.52 to 19.07</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Slate <code>#9CA3AF</code> on header / card</td><td>Secondary text</td><td class="num">crash</td><td class="num">6.37 to 6.80</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Cobalt <code>#409CFF</code> on header / card</td><td>Links</td><td class="num">crash</td><td class="num">5.72 to 6.10</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>Emerald <code>#34D399</code> on header / card</td><td>Status text</td><td class="num">crash</td><td class="num">8.42 to 8.98</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>White on the button fills (same as light mode)</td><td>Buttons, selected chips</td><td class="num">crash</td><td class="num">5.02 to 5.80</td><td><span class="badge pass">Pass</span></td></tr>
+  </tbody>
+</table>
+<p class="caption">Table 6.1: Contrast ratios. Light backgrounds: white cards, app background <code>#F2F5F9</code>, header tint <code>#DCEEFF</code>. Dark backgrounds: <code>#06090F</code>, cards <code>#161B24</code>, header <code>#0D213B</code>.</p>
 
 <h3>6.3 Large font and display size (TC-53, TC-54)</h3>
-<p>At the largest system font size (2.0 times), app text stops growing at the app's 1.3-times cap. No text was clipped on Home, Report or Profile, but the location chip row (Building, Block, Floor, Cubicle) no longer fits and scrolls sideways, which hides the Cubicle chip (S63 to S65). At the largest display size (546 dpi), layouts reflow correctly, with the same sideways-scrolling chip row (S66, S67). Both cases pass. The 1.3-times cap should be stated in the report as a design decision (KI-08).</p>
+<p>The location chips now wrap onto a second line instead of scrolling sideways (KI-18), so the Cubicle chip stays visible. With that fixed, the app's text-scaling cap was raised from 1.3 to 1.5 times (KI-08). Above 1.5 times (Android 14 allows 2.0), fixed-height pills and the dock would clip, so the cap is kept as a documented design decision. At the largest font size no text was clipped on Home, Report or Profile, and the Analyze &amp; Submit button stayed above the dock (R33 to R35, R34b). At the largest display size (546 dpi) the layouts reflowed and the chips wrapped (R36, R37).</p>
 
 <table>
-  <thead><tr><th style="width:8%">ID</th><th>Test case</th><th style="width:40%">Result</th><th style="width:10%">Status</th></tr></thead>
+  <thead><tr><th style="width:8%">ID</th><th>Test case</th><th style="width:42%">Result</th><th style="width:10%">Status</th></tr></thead>
   <tbody>
-    <tr><td>TC-50</td><td>Report in 3 taps or fewer</td><td>About 10 taps (about 9 with a QR scan)</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>TC-51</td><td>Light mode contrast</td><td>Body text passes; green text, the green buttons and cobalt links fail AA</td><td><span class="badge fail">Fail</span></td></tr>
-    <tr><td>TC-52</td><td>Dark mode</td><td>App crashes on launch in dark mode</td><td><span class="badge crit">Critical fail</span></td></tr>
-    <tr><td>TC-53</td><td>Largest font size, no clipping</td><td>No clipping; text capped at 1.3 times; chip row scrolls</td><td><span class="badge pass">Pass</span></td></tr>
-    <tr><td>TC-54</td><td>Largest display size, layouts fit</td><td>Layouts fit; chip row scrolls</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-50</td><td>Report in 3 taps or fewer</td><td>3 from the Report screen with a cubicle sticker; otherwise 4 to 8 (v1.0: about 10)</td><td><span class="badge risk">Partial</span></td></tr>
+    <tr><td>TC-51</td><td>Light mode contrast</td><td>All checked pairs pass AA (v1.0: green and cobalt failed)</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-52</td><td>Dark mode</td><td>No crash; all checked pairs pass AA (v1.0: crash on launch)</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-53</td><td>Largest font size, no clipping</td><td>No clipping; text capped at 1.5 times; chips wrap</td><td><span class="badge pass">Pass</span></td></tr>
+    <tr><td>TC-54</td><td>Largest display size, layouts fit</td><td>Layouts fit; chips wrap</td><td><span class="badge pass">Pass</span></td></tr>
   </tbody>
 </table>
 
 <!-- ============ 7 ============ -->
-<h2 class="pb">7. Defects and Known Issues</h2>
-<p>KI-01 to KI-10 were raised by the code review and load test; KI-11 to KI-18 were found during the manual run. The list is ordered by severity within each group.</p>
+<h2 class="pb">7. Defects, Fixes and Retest Status</h2>
+<p>KI-01 to KI-10 were raised by the code review and load test; KI-11 to KI-18 were found during the v1.0 manual run. Status after the v1.1 retest:</p>
+<ul>
+  <li><span class="badge pass">Fixed</span> The defect no longer occurs in the retest.</li>
+  <li><span class="badge risk">Reduced</span> The impact is reduced, but part of the issue remains, for the reason given.</li>
+  <li><span class="badge fail">Open</span> Not fixed; it needs action outside the app code.</li>
+</ul>
+<p>All fixes are in the working tree on top of commit <code>29dacbe</code> and have not been committed yet.</p>
+
+<h3>7.1 Known issues</h3>
 <table>
-  <thead><tr><th style="width:7%">ID</th><th style="width:10%">Severity</th><th>Issue</th><th style="width:12%">Affects</th><th style="width:27%">Recommended fix</th></tr></thead>
+  <thead><tr><th style="width:6%">ID</th><th style="width:8%">Severity</th><th style="width:24%">Issue (v1.0)</th><th>Fix in v1.1</th><th style="width:12%">Retest evidence</th><th style="width:9%">Status</th></tr></thead>
   <tbody>
-    <tr><td>KI-11</td><td><span class="badge crit">Critical</span></td><td>App crashes on launch when the phone is in dark mode (<code>InflateException</code> in <code>BottomNavigationView</code>, Resource ID #0x0). Confirmed on device. <span class="s">S62</span></td><td>TC-52</td><td>In <code>values-night/themes.xml</code>, replace the raw hex values for <code>android:textColorSecondary</code> and related attributes with <code>@color/</code> references, then retest all screens in dark mode</td></tr>
-    <tr><td>KI-01</td><td><span class="badge fail">High</span></td><td>AI Cloud Function not deployed and no Gemini key in the build, so all triage uses the on-device estimate. Confirmed on device.</td><td>TC-21, TC-23</td><td>Add <code>GEMINI_API_KEY</code> to <code>local.properties</code> and/or deploy Cloud Functions</td></tr>
-    <tr><td>KI-02</td><td><span class="badge fail">High</span></td><td>The on-device fallback accepts any photo that is not blank or dark, and skips the photo check entirely when the notes contain fault words. Confirmed on device: a swimmer photo was accepted as a bidet leak (94%), and a black photo was accepted once the notes mentioned a leak. <span class="s">S15, S16b</span></td><td>TC-23, TC-24</td><td>Rely on Gemini for validation; label offline results as unverified and lower their confidence</td></tr>
-    <tr><td>KI-03</td><td><span class="badge fail">High</span></td><td>Dashboard downloads every active ticket with embedded photos; p95 17.7 s at 100 users. The device run confirmed the fallback stores a 17 KB base64 photo in each ticket.</td><td>TC-47</td><td>Enable Cloud Storage; limit the active-tickets query</td></tr>
-    <tr><td>KI-12</td><td><span class="badge fail">High</span></td><td>After opening the Verify screen, Sign Out leaves the app on the resident home screen although Firebase is signed out. Later actions fail with "PERMISSION_DENIED ... for 'get' @ L113". Reproduced: Verify, then Profile, then Sign Out. <span class="s">S53</span></td><td>TC-09</td><td>In <code>LoginScreen.logout()</code>, clear the back stack and reset the bottom navigation before loading Login, so that HeatmapScreen is not recreated</td></tr>
-    <tr><td>KI-04</td><td><span class="badge risk">Medium</span></td><td>Notifications reach the reporter only while their app is running. Confirmed on device. <span class="s">S60, S61</span></td><td>TC-36</td><td>Deploy the notification Cloud Function (Blaze plan)</td></tr>
-    <tr><td>KI-05</td><td><span class="badge risk">Medium</span></td><td>Reporting needs about 10 taps against a target of 3 (measured on device)</td><td>TC-50</td><td>Run the AI automatically on Submit; add the cubicle to the QR sticker; or restate the target</td></tr>
-    <tr><td>KI-13</td><td><span class="badge risk">Medium</span></td><td>When peers close a ticket, the reporter gets the water-saved credit but not the Water Saver badge (+100 XP). The badge check runs on the closing peer's device, and the rules block writing badges to another user. Example: resident3 had 2.9 kL saved but only 38 XP.</td><td>TC-39, TC-44</td><td>Award badges in a Cloud Function, or re-check badges when the reporter next opens the app</td></tr>
-    <tr><td>KI-14</td><td><span class="badge risk">Medium</span></td><td>Green text and green buttons fail WCAG AA contrast (2.3 to 2.5 : 1); cobalt links 4.0 : 1</td><td>TC-51</td><td>Darken emerald to about <code>#047857</code> and cobalt to about <code>#0062CC</code></td></tr>
-    <tr><td>KI-06</td><td><span class="badge risk">Medium</span></td><td>Security rules let a user set their own XP to any value, so leaderboards can be manipulated</td><td>TC-44</td><td>Allow XP changes only by bounded increments or server code</td></tr>
-    <tr><td>KI-07</td><td><span class="badge risk">Medium</span></td><td>Any signed-in user can raise another user's water-saved total by up to 5,000 L per write, repeatedly</td><td>TC-42</td><td>Tie the increment to a ticket being closed in the same write</td></tr>
-    <tr><td>KI-15</td><td><span class="badge pending">Low</span></td><td>The Duplicate Guard card still shows the old upvote count after a successful upvote</td><td>TC-16</td><td>Refresh the card from the updated ticket</td></tr>
-    <tr><td>KI-16</td><td><span class="badge pending">Low</span></td><td>After "Queued offline", the report form keeps its photo and notes, which invites a duplicate submit</td><td>TC-18</td><td>Clear the form after queuing, as after an online submit</td></tr>
-    <tr><td>KI-17</td><td><span class="badge pending">Low</span></td><td>The floating bottom dock can cover the Submit button on short screens; once, the dock highlighted Heatmap while the Report screen was showing</td><td>TC-13</td><td>Add bottom padding equal to the dock height; sync the dock selection with the visible screen</td></tr>
-    <tr><td>KI-18</td><td><span class="badge pending">Low</span></td><td>The location chip row scrolls sideways at large font or display sizes, hiding the Cubicle chip</td><td>TC-53, TC-54</td><td>Let the chips wrap onto two lines (<code>ChipGroup</code> or flow layout)</td></tr>
-    <tr><td>KI-08</td><td><span class="badge pending">Low</span></td><td>Text scaling capped at 1.3 times</td><td>TC-53</td><td>Document as a design choice or raise the cap after testing</td></tr>
-    <tr><td>KI-09</td><td><span class="badge pending">Low</span></td><td>The debug "Sample Photo" always returns "Toilet Overflow, Critical" from the on-device estimate</td><td>TC-21</td><td>Do not use it as AI evidence in the video</td></tr>
-    <tr><td>KI-10</td><td><span class="badge pending">Low</span></td><td>The test checklist still refers to "Admin Shift analytics", which is now the Admin Console tab</td><td>TC-05, TC-37</td><td>Update the checklist wording</td></tr>
+    <tr><td>KI-11</td><td><span class="badge crit">Critical</span></td><td>App crashes on launch in dark mode</td><td>Every colour in <code>values-night/themes.xml</code> is now an <code>@color/</code> reference. Brand text colours are lightened for dark surfaces, and buttons use separate fill colours.</td><td>R01 to R04; TC-52</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-01</td><td><span class="badge fail">High</span></td><td>AI Cloud Function not deployed and no Gemini key, so all triage uses the on-device estimate</td><td>In the app: a missing function or a rejected key is detected once and skipped for the rest of the session, and every result shows which engine produced it. Still needed: the key now in <code>local.properties</code> is rejected by Google (HTTP 400), and the function is not deployed.</td><td>TC-21, TC-23</td><td><span class="badge fail">Open</span></td></tr>
+    <tr><td>KI-02</td><td><span class="badge fail">High</span></td><td>On-device fallback accepts any photo, and skips the photo check when the notes contain fault words</td><td>
+      <ul style="margin-bottom:0">
+        <li>The photo is checked before the notes, so a black or blank photo is always rejected.</li>
+        <li>Offline results are labelled "On-device estimate (photo not verified)" and capped at 60% confidence. They no longer invent notes, and the heading reads "Estimated Severity (staff will confirm)".</li>
+        <li>The ticket records the engine and whether the photo was verified, so staff can see it.</li>
+      </ul>
+      Remaining: only Gemini can tell what a photo shows. A swimmer photo is still accepted as unverified (R12). Without notes, the overflow sample photo was estimated as "Clogged Sink" (R38).</td><td>R10 to R12, R38; TC-23, TC-24</td><td><span class="badge risk">Reduced</span></td></tr>
+    <tr><td>KI-03</td><td><span class="badge fail">High</span></td><td>Dashboard downloads every active ticket with embedded photos; p95 17.7 s at 100 users</td><td>Without Cloud Storage, photos go into their own <code>ticketPhotos</code> documents and load only when shown. The rules accept only image data up to about 400 KB, written by the photo's owner. The active-ticket query is limited to 200.</td><td>Load test C: p95 1,558 ms; TC-47; probes R27 to R30</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-12</td><td><span class="badge fail">High</span></td><td>After the Verify screen, Sign Out leaves a stale home screen with Firebase signed out</td><td>While sign-out is in progress, Login no longer auto-routes the old user back to home. The back stack is cleared and replaced in one step, so old screens do not re-attach their listeners.</td><td>R23; TC-09</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-04</td><td><span class="badge risk">Medium</span></td><td>Notifications reach the reporter only while the app is running</td><td>A background job (<code>TicketStatusCheckJob</code>) checks the reporter's tickets every 15 minutes when online, survives the app being swiped away and a reboot, and notifies each status change once. Remaining: instant push needs the notification Cloud Function (Blaze plan).</td><td>R26; TC-36</td><td><span class="badge risk">Reduced</span></td></tr>
+    <tr><td>KI-05</td><td><span class="badge risk">Medium</span></td><td>Reporting needs about 10 taps against a target of 3</td><td>One Analyze &amp; Submit button; cubicle stickers; block and floor remembered per building; honest Report subtitle. Remaining: 3 taps only with a cubicle sticker (Section 6.1).</td><td>R07, R25, R38; TC-50</td><td><span class="badge risk">Reduced</span></td></tr>
+    <tr><td>KI-13</td><td><span class="badge risk">Medium</span></td><td>When peers close a ticket, the reporter does not get the Water Saver badge</td><td>When the reporter next signs in or opens the app, it claims the water credit and any badges for their own closed tickets, each recorded once in the XP ledger.</td><td>R31; probes R18 to R24</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-14</td><td><span class="badge risk">Medium</span></td><td>Green text and buttons fail WCAG AA (2.3 to 2.5 : 1); cobalt links 4.0 : 1</td><td>New light colours, dark-mode overrides and separate button fills (Table 6.1)</td><td>R05, R01 to R04; TC-51</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-06</td><td><span class="badge risk">Medium</span></td><td>A user can set their own XP to any value</td><td>XP can only change together with a new entry in the append-only <code>xpEvents</code> ledger, in the same write. The rules fix the amount for each event type and allow each event once.</td><td>Probes R01, R04 to R12, R22 to R26</td><td><span class="badge pass">Fixed</span><br><span style="font-size:8pt">rules not yet deployed</span></td></tr>
+    <tr><td>KI-07</td><td><span class="badge risk">Medium</span></td><td>Any user can raise another user's water-saved total by up to 5,000 L per write</td><td>No user writes another user's profile any more. A verifier can only record the ticket's estimate, which is capped at 2,880 L. The reporter can claim at most that estimate, once.</td><td>Probes R02, R13 to R21</td><td><span class="badge pass">Fixed</span><br><span style="font-size:8pt">rules not yet deployed</span></td></tr>
+    <tr><td>KI-15</td><td><span class="badge pending">Low</span></td><td>Duplicate Guard card shows the old upvote count after an upvote</td><td>The card refreshes from the live ticket and updates straight away after the upvote</td><td>R20, R21</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-16</td><td><span class="badge pending">Low</span></td><td>After "Queued offline", the form keeps its photo and notes</td><td>Photo, notes, AI result and cubicle are cleared; building, block and floor stay for a second report</td><td>R15, R16</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-17</td><td><span class="badge pending">Low</span></td><td>The dock can cover the Submit button; once it highlighted the wrong tab</td><td>Each screen reserves the dock's height at its bottom; the dock follows the screen that is actually showing</td><td>R07, R34b</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-18</td><td><span class="badge pending">Low</span></td><td>Location chips scroll sideways at large sizes, hiding the Cubicle chip</td><td>Chips wrap onto a second line</td><td>R34, R37</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-08</td><td><span class="badge pending">Low</span></td><td>Text scaling capped at 1.3 times</td><td>Raised to 1.5 times and documented as a design decision (Section 6.3)</td><td>R33 to R35</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-09</td><td><span class="badge pending">Low</span></td><td>The debug "Sample Photo" always returns "Toilet Overflow, Critical"</td><td>Five realistic fault photos (overflow, bidet leak, clogged sink, dry shower, burst pipe), in the debug build only, analysed like a camera photo. They are AI-generated pictures, not photos of UM restrooms (Figure E.8). Their AI result is meaningful only once Gemini works (KI-01).</td><td>R13, R38, R39</td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>KI-10</td><td><span class="badge pending">Low</span></td><td>The test checklist still says "Admin Shift analytics"</td><td>This report uses "Admin Console" (TC-05, TC-37). The team's checklist document, which is outside the repository, should be updated the same way.</td><td>&ndash;</td><td><span class="badge pass">Fixed</span></td></tr>
   </tbody>
 </table>
-<p><b>Other observations</b> (not defects):</p>
-<ul>
-  <li>"Sink tap leaking" is classified as a bidet leak by the fallback.</li>
-  <li>A ticket reopened with Still Broken stays assigned to the previous staff member.</li>
-  <li>About 2.8 kL of water is credited per closed leak, which follows the time-based calculator but may look high to examiners.</li>
-  <li>The demo data seeder is blocked by the security rules when running against the emulator.</li>
-</ul>
+
+<h3>7.2 Observations from v1.0</h3>
+<table>
+  <thead><tr><th style="width:26%">Observation</th><th>Resolution</th><th style="width:12%">Evidence</th><th style="width:10%">Status</th></tr></thead>
+  <tbody>
+    <tr><td>"Sink tap leaking" was classified as a bidet leak</td><td>A new note classifier tells sink taps apart from bidet hoses and no longer forces a generic leak into "bidet"</td><td>R10; <code>NoteFaultClassifierTest</code></td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>A reopened ticket stayed assigned to the previous staff member</td><td>Still Broken clears the assignee, the assignee's name and the dispatch time, and the rules require this</td><td>R22, R24; probes R16, R17; <code>evidence/TC-41_reopened_ticket.txt</code></td><td><span class="badge pass">Fixed</span></td></tr>
+    <tr><td>About 2.8 kL credited per closed leak</td><td>This is by design and is an estimate. Water saved = leak flow rate (L/min) × 60 × (24-hour manual-repair baseline − actual repair hours, at least 0.25 h). A toilet overflow is rated at 2.0 L/min, so a repair 0.5 h after the report credits 2.0 × 60 × 23.5 = 2,820 L. The rules cap one ticket at 2,880 L (2 L/min for 24 h). The final report should state that this is water saved compared with a 24-hour manual response.</td><td>TC-42; <code>WaterSavingsCalculatorTest</code></td><td><span class="badge pass">Explained</span></td></tr>
+    <tr><td>The demo data seeder was blocked by the security rules</td><td>The in-app <code>UmDemoSeeder</code> wrote other users' profiles from the phone, which the rules rightly forbid, so it was removed. <code>scripts/seed-emulator.mjs</code> replaces it and runs only against the local emulators (it refuses any other host).</td><td>Appendix B, C</td><td><span class="badge pass">Fixed</span></td></tr>
+  </tbody>
+</table>
+
+<h3>7.3 Issues found and fixed during the v1.1 retest</h3>
+<table>
+  <thead><tr><th style="width:40%">Issue</th><th>Fix</th><th style="width:12%">Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>The home banner kept asking a resident to verify a repair they had already voted on, and showed it to the assigned staff member</td><td>The banner, bell and picker list only repairs the user can still verify</td><td>R18</td></tr>
+    <tr><td>Banner grammar: "1 Repairs Need Your Verification"</td><td>Singular and plural forms</td><td>R17b</td></tr>
+    <tr><td>Verify screen subtitle said "2-of-3 consensus required", which is not the rule</td><td>Now "Community validation • reporter or 2 residents confirm"</td><td>R17</td></tr>
+    <tr><td>Report subtitle promised "submit in 3 taps"</td><td>Now "Scan door QR, add a photo, then Analyze &amp; Submit"</td><td>R05</td></tr>
+    <tr><td>A resident's own report list showed +10 XP for a ticket they had also verified</td><td>Shows +15 XP (report and verification) where both apply</td><td>Code review</td></tr>
+    <tr><td>Each report waited for an unreachable Cloud Function and Storage bucket</td><td>The first failure is remembered for the session (Section 5.4)</td><td>TC-46</td></tr>
+  </tbody>
+</table>
 
 <!-- ============ 8 ============ -->
 <h2>8. Recommendations and Next Steps</h2>
 <ol>
-  <li><b>Fix the dark-mode crash (KI-11) first.</b> It is a one-file theme change. Retest TC-52 and check dark-mode contrast afterwards.</li>
-  <li><b>Fix the sign-out defect (KI-12)</b> before recording the demo, since the video will switch between accounts.</li>
-  <li><b>Before recording the demo:</b>
-    <ul>
-      <li>Enable Cloud Storage.</li>
-      <li>Add the Gemini key, or deploy Cloud Functions.</li>
-      <li>Re-run TC-21, TC-23 and TC-36. This should clear three high-severity issues.</li>
-    </ul>
-  </li>
-  <li><b>Fix contrast (KI-14)</b> by darkening the emerald and cobalt colours; then re-check TC-51.</li>
-  <li><b>Decide on NFR 2's tap count:</b> shorten the flow (auto-analyse on Submit, cubicle in the QR code) or restate the requirement with a justification.</li>
-  <li><b>On a real phone:</b> run TC-11 and TC-12 (QR scanning), and re-measure TC-45 cold start.</li>
+  <li><b>Deploy the new security rules together with the new build.</b> The new app writes to <code>xpEvents</code> and <code>ticketPhotos</code>, which the live rules do not allow yet, and the new rules refuse the old app's direct XP writes. Run <code>firebase deploy --only firestore:rules</code> and install the new build at the same time. This was not done during testing because it changes the live project.</li>
+  <li><b>Fix the AI configuration (KI-01).</b> Create a key in Google AI Studio (it starts with "AIza"), put it in <code>local.properties</code> as <code>GEMINI_API_KEY=...</code>, rebuild, and re-run TC-21, TC-23 and TC-46. For a release build, deploying the <code>triageRestroomPhoto</code> Cloud Function is better, because a key built into the APK can be extracted.</li>
+  <li><b>Commit the fixes.</b> All v1.1 changes are uncommitted in the working tree.</li>
+  <li><b>For instant push (KI-04):</b> deploy the notification Cloud Function (Blaze plan). The 15-minute background check can stay as a backup.</li>
+  <li><b>For the 3-tap target (KI-05):</b> print cubicle stickers for the demo restroom, or restate the requirement as in Section 6.1.</li>
+  <li><b>On a real phone:</b> run TC-11 and TC-12 with printed entrance and cubicle stickers, and re-measure TC-45 and TC-46.</li>
+  <li><b>NFR 1:</b> consider submitting the ticket first and running the AI triage afterwards, so that submit time does not depend on the AI response.</li>
   <li><b>With the team's agreement:</b> run TC-49 (live read-only load test).</li>
-  <li><b>Tighten the security rules</b> for XP, water-saved totals and badge awards (KI-06, KI-07, KI-13) before any wider rollout to UM residents.</li>
 </ol>
 
 <!-- ============ APPENDICES ============ -->
 <h2 class="pb">Appendix A: Automated Unit Test Results</h2>
-<p>Command: <code>gradlew testDebugUnitTest</code>, run on 4 December 2026. Result: BUILD SUCCESSFUL.</p>
+<p>Command: <code>gradlew testDebugUnitTest</code>, run on 4 December 2026 on the v1.1 working tree. Result: BUILD SUCCESSFUL, 46 tests, 0 failures.</p>
 <table>
   <thead><tr><th>Test class</th><th>What it covers</th><th class="num">Tests</th><th class="num">Failures</th></tr></thead>
   <tbody>
@@ -461,83 +514,88 @@ Appendix E: Screenshot Evidence (S01 to S67)</p>
     <tr><td>TicketTest</td><td>Location formatting, 3-photo cap, upvotes, verifiers, contractor note, resolution type</td><td class="num">7</td><td class="num">0</td></tr>
     <tr><td>TicketSorterTest</td><td>Ordering by severity, SLA and status</td><td class="num">6</td><td class="num">0</td></tr>
     <tr><td>CampusDirectoryTest</td><td>24 UM zones within campus bounds; name normalisation; stall de-duplication key</td><td class="num">6</td><td class="num">0</td></tr>
+    <tr><td>NoteFaultClassifierTest (new)</td><td>Sink tap is not a bidet leak; overflow and burst are critical; bidet hose; clog and no water; generic leak; empty notes</td><td class="num">6</td><td class="num">0</td></tr>
+    <tr><td>DoorQrCodecTest (new)</td><td>Entrance and cubicle stickers round-trip; special characters; older formats; foreign or incomplete codes rejected</td><td class="num">5</td><td class="num">0</td></tr>
     <tr><td>WaterSavingsCalculatorTest</td><td>Flow rates by fault, hours saved, 0 L for dry or dismissed tickets, unit formatting</td><td class="num">4</td><td class="num">0</td></tr>
+    <tr><td>XpLedgerTest (new)</td><td>Ledger event IDs; XP amounts match the rules; badges awarded one at a time; Water Saver reached by the reporter's credit</td><td class="num">4</td><td class="num">0</td></tr>
     <tr><td>ExampleUnitTest</td><td>Template sanity test</td><td class="num">1</td><td class="num">0</td></tr>
-    <tr><th colspan="2">Total</th><th class="num">31</th><th class="num">0</th></tr>
+    <tr><th colspan="2">Total</th><th class="num">46</th><th class="num">0</th></tr>
   </tbody>
 </table>
 
 <h2>Appendix B: Running the Tests</h2>
-<p><b>Load test, emulator (reads and writes):</b></p>
-<p><code>npx firebase-tools emulators:start --only auth,firestore</code><br>
-<code>node loadtest/nfr1-load-test.mjs --users 100 --rounds 3</code><br>
-Add <code>--photo-kb 0</code> to model photos stored in Cloud Storage.</p>
-<p><b>Load test, live (reads only, real database):</b>
+<p><b>Emulators and test data</b> (run from the project folder):</p>
+<ol>
+  <li><code>npx firebase-tools emulators:start --only auth,firestore</code></li>
+  <li><code>node scripts/seed-emulator.mjs --reset</code>: creates the Appendix C accounts, 9 demo leaderboard profiles and 6 demo tickets with the sample photos. It runs against the local emulators only.</li>
+</ol>
+<p><b>Security-rules probe:</b> after seeding, <code>node scripts/rules-probe.mjs</code>. It prints one line per case and fails if any case is allowed or denied unexpectedly. The v1.1 output is in <code>docs/qa/evidence/rules-probe.txt</code>.</p>
+<p><b>Unit tests and QA build:</b> <code>gradlew testDebugUnitTest assembleDebug -PuseEmulator=true</code>, then install <code>app-debug.apk</code>. Build without the flag to use the production Firebase project.</p>
+<p><b>Load test, emulator (reads and writes):</b> <code>node loadtest/nfr1-load-test.mjs --users 100 --rounds 3</code> runs scenario C. Add <code>--photo-kb 0</code> to model photos in Cloud Storage. Scenario A can be re-run only from commit <code>29dacbe</code>, because the app no longer stores photos inside tickets.</p>
+<p><b>Load test, live (reads only, real database):</b></p>
 <ol>
   <li>Set <code>LOADTEST_EMAIL</code> and <code>LOADTEST_PASSWORD</code> for a normal test account.</li>
   <li>Run <code>node loadtest/nfr1-load-test.mjs --target live</code>.</li>
 </ol>
 <p>Writes are skipped because test tickets cannot be deleted from the app and would appear in the real Operations queue. One round costs about 10,000 reads; the free tier allows 50,000 per day. Each run saves <code>report.html</code>, <code>summary.md</code> and <code>samples.csv</code> under <code>loadtest/results/</code>.</p>
-<p><b>Manual E2E against the emulators:</b>
-<ol>
-  <li>Start the emulators as above.</li>
-  <li>Build and install with <code>gradlew installDebug -PuseEmulator=true</code>.</li>
-  <li>Seed the accounts in Appendix C.</li>
-</ol>
-<p>Build without the flag to return to the production Firebase project.</p>
+<p><b>Closed-app notification check:</b> swipe the app away, change a ticket's status as staff, then run <code>adb shell cmd jobscheduler run -f my.edu.um.jiesync 4307</code> instead of waiting up to 15 minutes.</p>
 
 <h2>Appendix C: Test Accounts and Devices</h2>
-<p>All accounts exist only in the local Auth emulator; the password for each is <code>Test1234!</code>.</p>
+<p>All accounts exist only in the local Auth emulator; the password for each is <code>Test1234!</code>. In v1.1 they are created by <code>scripts/seed-emulator.mjs</code>.</p>
 <table>
-  <thead><tr><th style="width:34%">Account</th><th style="width:18%">Role</th><th>Used in</th></tr></thead>
+  <thead><tr><th style="width:34%">Account</th><th style="width:24%">Role</th><th>Used in</th></tr></thead>
   <tbody>
-    <tr><td>qa.admin@um.edu.my</td><td>ADMIN (seeded)</td><td>TC-05, TC-37</td></tr>
-    <tr><td>qa.staff1@um.edu.my</td><td>STAFF (seeded)</td><td>TC-04, TC-06, TC-10, TC-26 to 35</td></tr>
-    <tr><td>qa.staff2@um.edu.my</td><td>STAFF (seeded)</td><td>TC-32, TC-36, TC-40</td></tr>
+    <tr><td>qa.admin@um.edu.my</td><td>ADMIN</td><td>TC-05, TC-37</td></tr>
+    <tr><td>qa.staff1@um.edu.my</td><td>STAFF, "Aziz (JPPHB Plumbing)"</td><td>TC-04, TC-06, TC-10, TC-26 to 35; v1.1 status changes for R17, R26</td></tr>
+    <tr><td>qa.staff2@um.edu.my</td><td>STAFF, "Mei Ling (JPPHB Contractor)"</td><td>TC-32, TC-36, TC-40</td></tr>
     <tr><td>qa.newhire@um.edu.my</td><td>STUDENT, promoted to STAFF in the app</td><td>TC-37</td></tr>
-    <tr><td>tan.meiqi@siswa.um.edu.my</td><td>STUDENT (registered in the app)</td><td>TC-01, TC-07 to 25, TC-38</td></tr>
-    <tr><td>qa.resident1 to qa.resident4 @siswa.um.edu.my</td><td>STUDENT (seeded)</td><td>TC-02, TC-03, TC-16, TC-17, TC-39 to 44</td></tr>
+    <tr><td>tan.meiqi@siswa.um.edu.my</td><td>STUDENT (registered in the app)</td><td>v1.0 only: TC-01, TC-07 to 25, TC-38</td></tr>
+    <tr><td>qa.resident1 to qa.resident4 @siswa.um.edu.my</td><td>STUDENT</td><td>TC-02, TC-03, TC-16, TC-17, TC-39 to 44; v1.1 retest R01 to R39</td></tr>
+    <tr><td>9 demo profiles and 6 demo tickets</td><td>Seeded demo data</td><td>Leaderboard, heatmap and staff queue content</td></tr>
     <tr><td>Device</td><td colspan="2">Android Emulator, Pixel 9 profile, API 37; host microphone enabled for voice input</td></tr>
   </tbody>
 </table>
 
 <h2>Appendix D: AI Usage Statement for this Report</h2>
-<p>In line with the UM Level 2 AI policy, the team records that Claude (Anthropic), used through Claude Code, assisted with this report. Claude did the following:</p>
+<p>In line with the UM Level 2 AI policy, the team records that Claude (Anthropic), used through Claude Code, assisted with this report and the fixes it describes. Claude did the following:</p>
 <ul>
   <li>traced the checklist features through the source code;</li>
-  <li>wrote the load-test script <code>loadtest/nfr1-load-test.mjs</code>;</li>
-  <li>ran the unit and load tests;</li>
-  <li>added the opt-in <code>-PuseEmulator</code> QA build switch;</li>
-  <li>drove the manual end-to-end run on the Android Emulator through <code>adb</code> and captured the screenshots;</li>
+  <li>wrote the load-test script <code>loadtest/nfr1-load-test.mjs</code>, the seeder <code>scripts/seed-emulator.mjs</code> and the rules probe <code>scripts/rules-probe.mjs</code>;</li>
+  <li>implemented the v1.1 fixes for KI-01 to KI-18 in the app code, layouts, colours and <code>firestore.rules</code>, and wrote the new unit tests;</li>
+  <li>generated the five sample fault photos with an AI image-generation model, through the ElevenLabs creative tools. They are illustrations, not photos of UM facilities, and are used only in the debug build and the emulator demo data;</li>
+  <li>ran the unit, rules and load tests, and drove the manual end-to-end runs on the Android Emulator through <code>adb</code>, capturing the screenshots;</li>
   <li>drafted this document.</li>
 </ul>
-<p>The QA Analyst reviewed the findings and screenshots and is responsible for the final results and conclusions. Prompts used included:</p>
+<p>The QA Analyst reviewed the findings, fixes and screenshots and is responsible for the final results and conclusions. Prompts used included:</p>
 <ul>
   <li>"help me check [the 15-FR test checklist], I am QA analyst"</li>
   <li>"help me write report and generate in PDF"</li>
   <li>"help me do the manual run also, and screenshot, and put in report"</li>
+  <li>"based on qa report pls fix all the bug. make sure everything is clear. and update again the report."</li>
+  <li>"for the image for toilet, pls generate the real photos like water spoil too much"</li>
 </ul>
 
 <!-- ============ E ============ -->
-<h2 class="pb">Appendix E: Screenshot Evidence</h2>
-<p>All screenshots were captured on 4 December 2026 from the Android Emulator (Pixel 9, 1080 x 2424) running the build under test against the local Firebase emulators. Full-resolution PNGs are in <code>docs/qa/screenshots/</code>, and the file names match the S-numbers below.</p>
-<h3 class="fg">E.1 Module 1: Authentication and Profile</h3>
+<h2>Appendix E: Screenshot Evidence</h2>
+<p>All screenshots were captured on 4 December 2026 from the Android Emulator (Pixel 9, 1080 x 2424) against the local Firebase emulators. Full-resolution PNGs are in <code>docs/qa/screenshots/</code> (v1.0, S-numbers) and <code>docs/qa/screenshots/retest/</code> (v1.1, R-numbers); the file names match the numbers below.</p>
+<p>E.1 to E.6 show the original v1.0 build. Where one shows a defect, its caption names the R screenshot that shows the fixed behaviour. Some v1.1 screenshots taken before the last wording change still show the old Report subtitle ("…submit in 3 taps").</p>
+<h3 class="fg">E.1 Module 1: Authentication and Profile (v1.0)</h3>
 <div class="figs">
   <figure><img src="screenshots/report/01_login.jpg" alt="Login screen"><figcaption><b>S01</b> Login screen (TC-02)</figcaption></figure>
   <figure><img src="screenshots/report/02_register_form.jpg" alt="Registration form"><figcaption><b>S02</b> Registration form (TC-01)</figcaption></figure>
   <figure><img src="screenshots/report/02b_register_validation.jpg" alt="Invalid email and short password flagged"><figcaption><b>S02b</b> Invalid email and short password flagged (TC-01)</figcaption></figure>
   <figure><img src="screenshots/report/03_resident_home.jpg" alt="Resident home after sign-up"><figcaption><b>S03</b> Resident home after sign-up (TC-01)</figcaption></figure>
   <figure><img src="screenshots/report/04_profile_before.jpg" alt="Profile: 0 / 100 XP, KK8"><figcaption><b>S04</b> Profile: 0 / 100 XP, KK8 (TC-01, TC-07)</figcaption></figure>
-  <figure><img src="screenshots/report/21_resident_welcome_back.jpg" alt=""Welcome back, UM Resident""><figcaption><b>S21</b> "Welcome back, UM Resident" (TC-02)</figcaption></figure>
+  <figure><img src="screenshots/report/21_resident_welcome_back.jpg" alt="Welcome back, UM Resident"><figcaption><b>S21</b> "Welcome back, UM Resident" (TC-02)</figcaption></figure>
   <figure><img src="screenshots/report/20_student_staff_denied.jpg" alt="Student on Staff toggle: Access denied"><figcaption><b>S20</b> Student on Staff toggle: Access denied (TC-03)</figcaption></figure>
   <figure><img src="screenshots/report/41_admin_login.jpg" alt="Admin sign-in opens Operations with Admin tab"><figcaption><b>S41</b> Admin sign-in opens Operations with Admin tab (TC-05)</figcaption></figure>
   <figure><img src="screenshots/report/44_staff_via_resident_toggle.jpg" alt="Staff on Resident toggle routed to Operations"><figcaption><b>S44</b> Staff on Resident toggle routed to Operations (TC-06)</figcaption></figure>
   <figure><img src="screenshots/report/10_profile_after_report.jpg" alt="35 XP: +10 report, +25 First Drop badge"><figcaption><b>S10</b> 35 XP: +10 report, +25 First Drop badge (TC-07)</figcaption></figure>
   <figure><img src="screenshots/report/09_home_after_submit.jpg" alt="My Active Report card on home"><figcaption><b>S09</b> My Active Report card on home (TC-08)</figcaption></figure>
   <figure><img src="screenshots/report/11_tracker_reported.jpg" alt="Report tracker timeline"><figcaption><b>S11</b> Report tracker timeline (TC-08)</figcaption></figure>
-  <figure><img src="screenshots/report/53_signout_from_verify.jpg" alt="After Sign Out from Verify: still on home (defect)"><figcaption><b>S53</b> After Sign Out from Verify: still on home (defect) (KI-12)</figcaption></figure>
+  <figure><img src="screenshots/report/53_signout_from_verify.jpg" alt="After Sign Out from Verify: still on home (defect)"><figcaption><b>S53</b> v1.0 defect: Sign Out from Verify stays on home (KI-12; fixed, see R23)</figcaption></figure>
 </div>
-<h3 class="fg">E.2 Module 2: Location-Aware Reporting</h3>
+<h3 class="fg">E.2 Module 2: Location-Aware Reporting (v1.0)</h3>
 <div class="figs">
   <figure><img src="screenshots/report/34_door_qr_generated.jpg" alt="Door QR sticker generated"><figcaption><b>S34</b> Door QR sticker generated (TC-10)</figcaption></figure>
   <figure><img src="screenshots/report/35_qr_share_sheet.jpg" alt="Share / save sticker as image"><figcaption><b>S35</b> Share / save sticker as image (TC-10)</figcaption></figure>
@@ -546,27 +604,27 @@ Add <code>--photo-kb 0</code> to model photos stored in Cloud Storage.</p>
   <figure><img src="screenshots/report/07_pick_cubicle.jpg" alt="Cubicle picker"><figcaption><b>S07</b> Cubicle picker (TC-13)</figcaption></figure>
   <figure><img src="screenshots/report/14_photo_limit.jpg" alt="3 / 3 photos, Add removed"><figcaption><b>S14</b> 3 / 3 photos, Add removed (TC-14)</figcaption></figure>
   <figure><img src="screenshots/report/17_voice_note.jpg" alt="Speech input dialog"><figcaption><b>S17</b> Speech input dialog (TC-15)</figcaption></figure>
-  <figure><img src="screenshots/report/17_voice_result.jpg" alt="Transcribed note, "Voice Added""><figcaption><b>S17</b> Transcribed note, "Voice Added" (TC-15)</figcaption></figure>
+  <figure><img src="screenshots/report/17_voice_result.jpg" alt="Transcribed note, Voice Added"><figcaption><b>S17</b> Transcribed note, "Voice Added" (TC-15)</figcaption></figure>
   <figure><img src="screenshots/report/22_duplicate_guard.jpg" alt="Open Ticket Already Exists"><figcaption><b>S22</b> Open Ticket Already Exists (TC-16)</figcaption></figure>
   <figure><img src="screenshots/report/23_upvote_sheet.jpg" alt="Upvote sheet with optional note"><figcaption><b>S23</b> Upvote sheet with optional note (TC-16)</figcaption></figure>
-  <figure><img src="screenshots/report/24_upvote_confirmed.jpg" alt="Upvoted, +3 XP"><figcaption><b>S24</b> Upvoted, +3 XP (TC-16)</figcaption></figure>
+  <figure><img src="screenshots/report/24_upvote_confirmed.jpg" alt="Upvoted, +3 XP"><figcaption><b>S24</b> Upvoted, +3 XP; count not refreshed (KI-15; fixed, see R21)</figcaption></figure>
   <figure><img src="screenshots/report/25_third_upvote_escalated.jpg" alt="Third upvote (escalation)"><figcaption><b>S25</b> Third upvote (escalation) (TC-17)</figcaption></figure>
   <figure><img src="screenshots/report/18_offline_before_submit.jpg" alt="Airplane Mode, ready to submit"><figcaption><b>S18</b> Airplane Mode, ready to submit (TC-18)</figcaption></figure>
-  <figure><img src="screenshots/report/18_offline_queued.jpg" alt=""Queued offline (1 pending)""><figcaption><b>S18</b> "Queued offline (1 pending)" (TC-18)</figcaption></figure>
-  <figure><img src="screenshots/report/19_offline_two_pending.jpg" alt=""Queued offline (2 pending)""><figcaption><b>S19</b> "Queued offline (2 pending)" (TC-20)</figcaption></figure>
+  <figure><img src="screenshots/report/18_offline_queued.jpg" alt="Queued offline (1 pending)"><figcaption><b>S18</b> "Queued offline (1 pending)"; form not cleared (KI-16; fixed, see R15)</figcaption></figure>
+  <figure><img src="screenshots/report/19_offline_two_pending.jpg" alt="Queued offline (2 pending)"><figcaption><b>S19</b> "Queued offline (2 pending)" (TC-20)</figcaption></figure>
   <figure><img src="screenshots/report/19_after_reconnect.jpg" alt="Back online, drafts synced"><figcaption><b>S19</b> Back online, drafts synced (TC-19, TC-20)</figcaption></figure>
 </div>
-<h3 class="fg">E.3 Module 3: AI Triage</h3>
+<h3 class="fg">E.3 Module 3: AI Triage (v1.0)</h3>
 <div class="figs">
   <figure><img src="screenshots/report/08_ai_triage_result.jpg" alt="Overflow: Critical (offline estimate)"><figcaption><b>S08</b> Overflow: Critical (offline estimate) (TC-21, TC-22)</figcaption></figure>
   <figure><img src="screenshots/report/08b_ai_result_card.jpg" alt="Result card, 1 h urgent SLA"><figcaption><b>S08b</b> Result card, 1 h urgent SLA (TC-22)</figcaption></figure>
   <figure><img src="screenshots/report/12_ai_dry_shower.jpg" alt="Dry shower: High"><figcaption><b>S12</b> Dry shower: High (TC-22)</figcaption></figure>
-  <figure><img src="screenshots/report/15_non_restroom_accepted.jpg" alt="Swimmer photo accepted as bidet leak (fail)"><figcaption><b>S15</b> Swimmer photo accepted as bidet leak (fail) (TC-23)</figcaption></figure>
+  <figure><img src="screenshots/report/15_non_restroom_accepted.jpg" alt="Swimmer photo accepted as bidet leak (fail)"><figcaption><b>S15</b> Swimmer photo accepted as bidet leak, 94% (TC-23; now unverified, see R12)</figcaption></figure>
   <figure><img src="screenshots/report/16_black_photo.jpg" alt="Black photo rejected"><figcaption><b>S16</b> Black photo rejected (TC-24)</figcaption></figure>
-  <figure><img src="screenshots/report/16b_black_photo_with_autofilled_notes.jpg" alt="Black photo accepted when notes name a fault"><figcaption><b>S16b</b> Black photo accepted when notes name a fault (TC-24, KI-02)</figcaption></figure>
-  <figure><img src="screenshots/report/13_notes_edited_submit_disabled.jpg" alt="Notes edited: Submit disabled"><figcaption><b>S13</b> Notes edited: Submit disabled (TC-25)</figcaption></figure>
+  <figure><img src="screenshots/report/16b_black_photo_with_autofilled_notes.jpg" alt="Black photo accepted when notes name a fault"><figcaption><b>S16b</b> Black photo accepted when notes name a fault (KI-02; fixed, see R11)</figcaption></figure>
+  <figure><img src="screenshots/report/13_notes_edited_submit_disabled.jpg" alt="Notes edited: Submit disabled"><figcaption><b>S13</b> Notes edited: Submit disabled (TC-25; v1.1 see R38)</figcaption></figure>
 </div>
-<h3 class="fg">E.4 Module 4: Dispatch and Lifecycle</h3>
+<h3 class="fg">E.4 Module 4: Dispatch and Lifecycle (v1.0)</h3>
 <div class="figs">
   <figure><img src="screenshots/report/26_staff_ops_queue.jpg" alt="Operations Dispatch, P1 on top"><figcaption><b>S26</b> Operations Dispatch, P1 on top (TC-04, TC-26)</figcaption></figure>
   <figure><img src="screenshots/report/27_priority_order_scrolled.jpg" alt="P1, P2, then P3 Escalated"><figcaption><b>S27</b> P1, P2, then P3 Escalated (TC-27)</figcaption></figure>
@@ -582,39 +640,102 @@ Add <code>--photo-kb 0</code> to model photos stored in Cloud Storage.</p>
   <figure><img src="screenshots/report/39_dismiss_confirm.jpg" alt="Dismiss Invalid reasons"><figcaption><b>S39</b> Dismiss Invalid reasons (TC-34)</figcaption></figure>
   <figure><img src="screenshots/report/40_resolved_today.jpg" alt="Resolved Today list"><figcaption><b>S40</b> Resolved Today list (TC-34, TC-35)</figcaption></figure>
   <figure><img src="screenshots/report/60_background_notification.jpg" alt="Notifications with app in background"><figcaption><b>S60</b> Notifications with app in background (TC-36)</figcaption></figure>
-  <figure><img src="screenshots/report/61_closed_app_no_notification.jpg" alt="App closed: no notification"><figcaption><b>S61</b> App closed: no notification (TC-36)</figcaption></figure>
+  <figure><img src="screenshots/report/61_closed_app_no_notification.jpg" alt="App closed: no notification"><figcaption><b>S61</b> App closed: no notification (KI-04; now delivered, see R26)</figcaption></figure>
   <figure><img src="screenshots/report/42_admin_console.jpg" alt="Admin Console analytics and staff list"><figcaption><b>S42</b> Admin Console analytics and staff list (TC-37)</figcaption></figure>
-  <figure><img src="screenshots/report/42b_admin_console_top.jpg" alt="Admin Console after sign-out started (list read denied)"><figcaption><b>S42b</b> Admin Console after sign-out started (list read denied) (TC-37, KI-12)</figcaption></figure>
+  <figure><img src="screenshots/report/42b_admin_console_top.jpg" alt="Admin Console after sign-out started (list read denied)"><figcaption><b>S42b</b> Admin Console after sign-out started, list read denied (KI-12; fixed)</figcaption></figure>
   <figure><img src="screenshots/report/43_admin_set_staff.jpg" alt="Set Staff: qa.newhire is STAFF"><figcaption><b>S43</b> Set Staff: qa.newhire is STAFF (TC-37)</figcaption></figure>
 </div>
-<h3 class="fg">E.5 Module 5: Verification and Impact</h3>
+<h3 class="fg">E.5 Module 5: Verification and Impact (v1.0)</h3>
 <div class="figs">
-  <figure><img src="screenshots/report/45_resident_verify_banner.jpg" alt=""Repairs Need Your Verification""><figcaption><b>S45</b> "Repairs Need Your Verification" (TC-38)</figcaption></figure>
+  <figure><img src="screenshots/report/45_resident_verify_banner.jpg" alt="Repairs Need Your Verification"><figcaption><b>S45</b> "Repairs Need Your Verification" (TC-38)</figcaption></figure>
   <figure><img src="screenshots/report/46_tracker_pending_verification.jpg" alt="Pending Verification with contractor note"><figcaption><b>S46</b> Pending Verification with contractor note (TC-31, TC-38)</figcaption></figure>
   <figure><img src="screenshots/report/47_verify_screen.jpg" alt="Choose a repair to verify"><figcaption><b>S47</b> Choose a repair to verify (TC-38)</figcaption></figure>
   <figure><img src="screenshots/report/48_verify_fix_own.jpg" alt="Reporter: one-tap confirm"><figcaption><b>S48</b> Reporter: one-tap confirm (TC-38)</figcaption></figure>
-  <figure><img src="screenshots/report/49_fix_verified_closed.jpg" alt=""Fix Verified &amp; Ticket Closed, +5 XP""><figcaption><b>S49</b> "Fix Verified &amp; Ticket Closed, +5 XP" (TC-38, TC-42)</figcaption></figure>
+  <figure><img src="screenshots/report/49_fix_verified_closed.jpg" alt="Fix Verified and Ticket Closed, +5 XP"><figcaption><b>S49</b> "Fix Verified &amp; Ticket Closed, +5 XP" (TC-38, TC-42)</figcaption></figure>
   <figure><img src="screenshots/report/51_peer_verify_0of2.jpg" alt="Peer view: 0 / 2 confirmed"><figcaption><b>S51</b> Peer view: 0 / 2 confirmed (TC-39)</figcaption></figure>
-  <figure><img src="screenshots/report/52_peer_verify_1of2.jpg" alt=""Vote Recorded (1/2 Confirmed)""><figcaption><b>S52</b> "Vote Recorded (1/2 Confirmed)" (TC-39)</figcaption></figure>
+  <figure><img src="screenshots/report/52_peer_verify_1of2.jpg" alt="Vote Recorded (1/2 Confirmed)"><figcaption><b>S52</b> "Vote Recorded (1/2 Confirmed)" (TC-39)</figcaption></figure>
   <figure><img src="screenshots/report/55a_peer_verify_1of2_second_user.jpg" alt="Second peer sees 1 / 2"><figcaption><b>S55a</b> Second peer sees 1 / 2 (TC-39)</figcaption></figure>
   <figure><img src="screenshots/report/55_peer_verify_2of2_closed.jpg" alt="Second vote closes the ticket"><figcaption><b>S55</b> Second vote closes the ticket (TC-39)</figcaption></figure>
-  <figure><img src="screenshots/report/54_repeat_vote_refused.jpg" alt="Repeat vote: "You already confirmed""><figcaption><b>S54</b> Repeat vote: "You already confirmed" (TC-40)</figcaption></figure>
+  <figure><img src="screenshots/report/54_repeat_vote_refused.jpg" alt="Repeat vote: You already confirmed"><figcaption><b>S54</b> Repeat vote: "You already confirmed" (TC-40)</figcaption></figure>
   <figure><img src="screenshots/report/50_still_broken_reopened.jpg" alt="Still Broken: reopened as urgent"><figcaption><b>S50</b> Still Broken: reopened as urgent (TC-41)</figcaption></figure>
   <figure><img src="screenshots/report/56_heatmap_home.jpg" alt="Heatmap with urgent KK8 pin"><figcaption><b>S56</b> Heatmap with urgent KK8 pin (TC-43)</figcaption></figure>
   <figure><img src="screenshots/report/57_facility_details.jpg" alt="KK8 facility details"><figcaption><b>S57</b> KK8 facility details (TC-43)</figcaption></figure>
   <figure><img src="screenshots/report/58_leaderboard_individual.jpg" alt="Individual leaderboard"><figcaption><b>S58</b> Individual leaderboard (TC-44)</figcaption></figure>
   <figure><img src="screenshots/report/59_leaderboard_hostels.jpg" alt="Hostel leaderboard"><figcaption><b>S59</b> Hostel leaderboard (TC-44)</figcaption></figure>
 </div>
-<h3 class="fg">E.6 NFR 2: Accessibility</h3>
+<h3 class="fg">E.6 NFR 2: Accessibility (v1.0)</h3>
 <div class="figs">
-  <figure><img src="screenshots/report/62_dark_mode_crash.jpg" alt="Dark mode: "JieSync keeps stopping""><figcaption><b>S62</b> Dark mode: "JieSync keeps stopping" (TC-52)</figcaption></figure>
+  <figure><img src="screenshots/report/62_dark_mode_crash.jpg" alt="Dark mode: JieSync keeps stopping"><figcaption><b>S62</b> Dark mode: "JieSync keeps stopping" (KI-11; fixed, see R01 to R04)</figcaption></figure>
   <figure><img src="screenshots/report/63_font_2x_home.jpg" alt="Largest font: Home"><figcaption><b>S63</b> Largest font: Home (TC-53)</figcaption></figure>
-  <figure><img src="screenshots/report/64_font_2x_report.jpg" alt="Largest font: Report (chips scroll)"><figcaption><b>S64</b> Largest font: Report (chips scroll) (TC-53)</figcaption></figure>
+  <figure><img src="screenshots/report/64_font_2x_report.jpg" alt="Largest font: Report (chips scroll)"><figcaption><b>S64</b> Largest font: Report, chips scroll (KI-18; fixed, see R34)</figcaption></figure>
   <figure><img src="screenshots/report/65_font_2x_profile.jpg" alt="Largest font: Profile"><figcaption><b>S65</b> Largest font: Profile (TC-53)</figcaption></figure>
   <figure><img src="screenshots/report/66_display_large_home.jpg" alt="Largest display size: Home"><figcaption><b>S66</b> Largest display size: Home (TC-54)</figcaption></figure>
   <figure><img src="screenshots/report/67_display_large_report.jpg" alt="Largest display size: Report"><figcaption><b>S67</b> Largest display size: Report (TC-54)</figcaption></figure>
 </div>
 
+<h3 class="fg pb">E.7 v1.1 retest: dark mode, contrast and reporting</h3>
+<div class="figs">
+  <figure><img src="screenshots/report/R01_dark_login.jpg" alt="Dark mode login"><figcaption><b>R01</b> Dark mode: Login opens, no crash (KI-11)</figcaption></figure>
+  <figure><img src="screenshots/report/R02_dark_home.jpg" alt="Dark mode home"><figcaption><b>R02</b> Dark mode: Home (KI-11, KI-14)</figcaption></figure>
+  <figure><img src="screenshots/report/R03_dark_report.jpg" alt="Dark mode report"><figcaption><b>R03</b> Dark mode: Report (KI-11, KI-14)</figcaption></figure>
+  <figure><img src="screenshots/report/R04_dark_profile.jpg" alt="Dark mode profile"><figcaption><b>R04</b> Dark mode: Profile (KI-11, KI-14)</figcaption></figure>
+  <figure><img src="screenshots/report/R05_report_light.jpg" alt="Light mode report with new colours and subtitle"><figcaption><b>R05</b> Light mode Report: new colours and subtitle (KI-14, KI-05)</figcaption></figure>
+  <figure><img src="screenshots/report/R06_location_set.jpg" alt="Location set"><figcaption><b>R06</b> Location set with the pickers (TC-13)</figcaption></figure>
+  <figure><img src="screenshots/report/R07_analyze_and_submit_ready.jpg" alt="Analyze and Submit ready above the dock"><figcaption><b>R07</b> One "Analyze &amp; Submit" button, clear of the dock (KI-05, KI-17)</figcaption></figure>
+  <figure><img src="screenshots/report/R08_analyzing.jpg" alt="Analyzing"><figcaption><b>R08</b> Analysing, then submitting automatically (KI-05)</figcaption></figure>
+  <figure><img src="screenshots/report/R09_home_after_submit.jpg" alt="Home after submit"><figcaption><b>R09</b> Home after submit: My Active Reports (TC-08)</figcaption></figure>
+  <figure><img src="screenshots/report/R39_submit_refused_without_cubicle.jpg" alt="Submit refused without cubicle"><figcaption><b>R39</b> No cubicle chosen: submit refused with a message (TC-13)</figcaption></figure>
+  <figure><img src="screenshots/report/R25_qr_cubicle_sticker.jpg" alt="Cubicle QR sticker"><figcaption><b>R25</b> Door QR sticker for one cubicle (KI-05, TC-10)</figcaption></figure>
+  <figure><img src="screenshots/report/R20_duplicate_guard_0_upvotes.jpg" alt="Duplicate guard 0 upvotes"><figcaption><b>R20</b> Duplicate Guard before upvoting: 0 upvotes (TC-16)</figcaption></figure>
+  <figure><img src="screenshots/report/R21_upvote_count_refreshed.jpg" alt="Upvote count refreshed"><figcaption><b>R21</b> "1 upvote", "Already Upvoted ✓" (KI-15)</figcaption></figure>
+  <figure><img src="screenshots/report/R14_offline_before_submit.jpg" alt="Offline before submit"><figcaption><b>R14</b> Airplane Mode, report ready (TC-18)</figcaption></figure>
+  <figure><img src="screenshots/report/R14a_offline_submit.jpg" alt="Offline submit"><figcaption><b>R14a</b> Offline submit (TC-18)</figcaption></figure>
+  <figure><img src="screenshots/report/R15_offline_queued_form_cleared.jpg" alt="Queued offline, form cleared"><figcaption><b>R15</b> Queued offline; photo, notes and cubicle cleared (KI-16)</figcaption></figure>
+  <figure><img src="screenshots/report/R16_back_online_synced.jpg" alt="Back online, synced"><figcaption><b>R16</b> Back online: draft synced (TC-19)</figcaption></figure>
+</div>
+<h3 class="fg">E.8 v1.1 retest: AI triage fallback and sample photos</h3>
+<div class="figs">
+  <figure><img src="screenshots/report/R10_sink_tap_offline_estimate.jpg" alt="Sink tap offline estimate"><figcaption><b>R10</b> "Leaking Sink Tap", Medium, labelled photo not verified (TC-22, KI-02)</figcaption></figure>
+  <figure><img src="screenshots/report/R11_black_photo_rejected_with_notes.jpg" alt="Black photo rejected with notes"><figcaption><b>R11</b> Black photo rejected even with fault notes (TC-24, KI-02)</figcaption></figure>
+  <figure><img src="screenshots/report/R12_non_restroom_offline_unverified.jpg" alt="Non-restroom photo unverified"><figcaption><b>R12</b> Swimmer photo: still accepted, but unverified at 45% (TC-23 fail)</figcaption></figure>
+  <figure><img src="screenshots/report/R38_notes_edited_reanalyze_on_submit.jpg" alt="Notes edited, re-analyse on submit"><figcaption><b>R38</b> Notes edited: old result discarded, submit re-analyses (TC-25)</figcaption></figure>
+  <figure><img src="screenshots/report/R13_sample_photos_realistic.jpg" alt="Realistic sample photos"><figcaption><b>R13</b> Two realistic sample photos attached (2/3) in the debug build (KI-09)</figcaption></figure>
+</div>
+<div class="figs">
+  <figure class="ph"><img src="screenshots/report/sample_1_toilet_overflow.jpg" alt="Toilet overflow"><figcaption><b>E.8a</b> Toilet overflow</figcaption></figure>
+  <figure class="ph"><img src="screenshots/report/sample_2_bidet_leak.jpg" alt="Bidet hose leak"><figcaption><b>E.8b</b> Bidet hose leak</figcaption></figure>
+  <figure class="ph"><img src="screenshots/report/sample_3_clogged_sink.jpg" alt="Clogged sink"><figcaption><b>E.8c</b> Clogged sink</figcaption></figure>
+  <figure class="ph"><img src="screenshots/report/sample_4_dry_shower.jpg" alt="Dry shower"><figcaption><b>E.8d</b> Dry shower</figcaption></figure>
+  <figure class="ph"><img src="screenshots/report/sample_5_burst_pipe.jpg" alt="Burst pipe"><figcaption><b>E.8e</b> Burst pipe</figcaption></figure>
+</div>
+<p class="caption">Figure E.8: The five sample fault photos bundled in the debug build (<code>app/src/debug/assets/sample_faults/</code>) and used for the demo tickets. They are AI-generated illustrations, not photos of UM facilities (Appendix D).</p>
+
+<h3 class="fg">E.9 v1.1 retest: dispatch, notifications and verification</h3>
+<div class="figs">
+  <figure><img src="screenshots/report/R26_closed_app_notifications.jpg" alt="Closed app notifications"><figcaption><b>R26</b> App swiped away: Dispatched, In Repair, Pending Verification notifications (KI-04)</figcaption></figure>
+  <figure><img src="screenshots/report/R17b_home_verify_banner_singular.jpg" alt="Verify banner singular"><figcaption><b>R17b</b> "1 Repair Needs Your Verification" (TC-38)</figcaption></figure>
+  <figure><img src="screenshots/report/R17_verify_screen_photos.jpg" alt="Verify screen"><figcaption><b>R17</b> Verify screen: before photo, contractor note, corrected subtitle (TC-38)</figcaption></figure>
+  <figure><img src="screenshots/report/R18_home_banner_hidden_after_vote.jpg" alt="Banner hidden after vote"><figcaption><b>R18</b> After voting, the banner no longer asks again (TC-39)</figcaption></figure>
+  <figure><img src="screenshots/report/R19_profile_resident1.jpg" alt="Profile resident1"><figcaption><b>R19</b> Profile XP after report and vote (TC-07)</figcaption></figure>
+  <figure><img src="screenshots/report/R22_still_broken_reopened.jpg" alt="Still broken reopened"><figcaption><b>R22</b> Still Broken: ticket reopened (TC-41)</figcaption></figure>
+  <figure><img src="screenshots/report/R24_staff_queue_reopened_unassigned.jpg" alt="Staff queue, reopened ticket unassigned"><figcaption><b>R24</b> Staff queue: reopened ticket unassigned (TC-41)</figcaption></figure>
+  <figure><img src="screenshots/report/R23_signout_after_verify.jpg" alt="Sign out after verify"><figcaption><b>R23</b> Sign Out after Verify: back on Login (KI-12)</figcaption></figure>
+  <figure><img src="screenshots/report/R27_peer_verify_0of2.jpg" alt="Peer verify 0 of 2"><figcaption><b>R27</b> Peer view: 0 / 2 confirmed (TC-39)</figcaption></figure>
+  <figure><img src="screenshots/report/R28_peer_vote_1of2.jpg" alt="Peer vote 1 of 2"><figcaption><b>R28</b> First peer vote: 1 / 2 (TC-39)</figcaption></figure>
+  <figure><img src="screenshots/report/R29_second_peer_1of2.jpg" alt="Second peer sees 1 of 2"><figcaption><b>R29</b> Second peer sees 1 / 2 (TC-39)</figcaption></figure>
+  <figure><img src="screenshots/report/R30_peer_2of2_closed.jpg" alt="Second vote closes the ticket"><figcaption><b>R30</b> Second vote closes the ticket (TC-39)</figcaption></figure>
+  <figure><img src="screenshots/report/R31_reporter_water_saver_badge.jpg" alt="Reporter water saver badge"><figcaption><b>R31</b> Reporter: 2.9 kL, 135 XP, Water Saver earned (KI-13)</figcaption></figure>
+  <figure><img src="screenshots/report/R32_leaderboard_after_ledger.jpg" alt="Leaderboard after ledger"><figcaption><b>R32</b> Leaderboard after the XP ledger change (TC-44)</figcaption></figure>
+</div>
+<h3 class="fg">E.10 v1.1 retest: large font and display size</h3>
+<div class="figs">
+  <figure><img src="screenshots/report/R33_font2x_home.jpg" alt="Largest font home"><figcaption><b>R33</b> Largest font: Home (TC-53)</figcaption></figure>
+  <figure><img src="screenshots/report/R34_font2x_report_chips_wrap.jpg" alt="Largest font report, chips wrap"><figcaption><b>R34</b> Largest font: Report, chips wrap (KI-18)</figcaption></figure>
+  <figure><img src="screenshots/report/R34b_font2x_report_bottom_clear_of_dock.jpg" alt="Largest font report bottom clear of dock"><figcaption><b>R34b</b> Largest font: submit clear of the dock (KI-17)</figcaption></figure>
+  <figure><img src="screenshots/report/R35_font2x_profile.jpg" alt="Largest font profile"><figcaption><b>R35</b> Largest font: Profile (TC-53)</figcaption></figure>
+  <figure><img src="screenshots/report/R36_display_large_home.jpg" alt="Largest display size home"><figcaption><b>R36</b> Largest display size: Home (TC-54)</figcaption></figure>
+  <figure><img src="screenshots/report/R37_display_large_report.jpg" alt="Largest display size report"><figcaption><b>R37</b> Largest display size: Report, chips wrap (TC-54)</figcaption></figure>
+</div>
 
 </body>
 </html>

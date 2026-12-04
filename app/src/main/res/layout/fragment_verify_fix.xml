@@ -56,7 +56,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Community validation • 2-of-3 consensus required"
+                    android:text="Community validation • reporter or 2 residents confirm"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -357,7 +357,7 @@
                 android:minHeight="52dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1.2"
-                android:backgroundTint="@color/emerald_green"
+                android:backgroundTint="@color/emerald_fill"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:maxLines="1"

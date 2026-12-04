@@ -1,5 +1,7 @@
 package my.edu.um.jiesync.data;
 
+import com.google.firebase.storage.StorageException;
+import com.google.firebase.firestore.WriteBatch;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -59,8 +61,19 @@ import my.edu.um.jiesync.util.ImageCompressor;
 public class DataManager {
 
     private static final String TAG = "JieSyncDataManager";
+
+    /**
+     * Set when Cloud Storage reports that the bucket or upload location does not exist (Storage not
+     * enabled for the project). Later photos in this session go straight to ticketPhotos instead of
+     * waiting about 2 s per photo for the same failure (NFR 1, TC-46).
+     */
+    private static volatile boolean storageUnavailableThisSession = false;
     private static final String COLLECTION_USERS = "users";
     private static final String COLLECTION_TICKETS = "tickets";
+    /** KI-06/07/13: append-only XP ledger; every XP / water-saved change on users/{uid} must cite one. */
+    static final String COLLECTION_XP_EVENTS = "xpEvents";
+    /** KI-03: cap on the live active-ticket query so the dashboard cost stays bounded. */
+    static final int ACTIVE_TICKETS_LIMIT = 200;
     private static final List<String> ACTIVE_STATUSES = Arrays.asList(
             TicketStatus.REPORTED.name(),
             TicketStatus.DISPATCHED.name(),
@@ -97,6 +110,8 @@ public class DataManager {
     private ListenerRegistration activeTicketsListener;
     private ListenerRegistration personalTicketsListener;
     private String listeningUid = "";
+    /** Tickets whose water-saved credit this session already tried to claim (KI-13). */
+    private final Set<String> waterClaimAttempted = new HashSet<>();
 
     private final List<DocumentSnapshot> activeTicketDocs = new ArrayList<>();
     private final List<DocumentSnapshot> personalTicketDocs = new ArrayList<>();
@@ -173,10 +188,8 @@ public class DataManager {
         detachListenersOnly();
         listeningUid = uid;
 
-        // Idempotently seed realistic UM community profiles & tickets in debug builds only
-        if (BuildConfig.DEBUG) {
-            UmDemoSeeder.seedIfNeeded(db);
-        }
+        // Demo data is no longer seeded from the app: writing other users' profiles is (rightly)
+        // refused by the security rules. Use scripts/seed-emulator.mjs against the emulator instead.
 
         // 1. Live current user profile: users/{uid}
         userProfileListener = db.collection(COLLECTION_USERS).document(uid)
@@ -215,6 +228,7 @@ public class DataManager {
         // 3a. Bounded active campus tickets: drives Heatmap, Verify Fix, and duplicate detection
         activeTicketsListener = db.collection(COLLECTION_TICKETS)
                 .whereIn(Ticket.FIELD_STATUS, ACTIVE_STATUSES)
+                .limit(ACTIVE_TICKETS_LIMIT)
                 .addSnapshotListener((querySnapshot, error) -> {
                     if (error != null) {
                         Log.w(TAG, "active tickets listener error: " + error.getMessage());
@@ -240,6 +254,7 @@ public class DataManager {
                         personalTicketDocs.clear();
                         personalTicketDocs.addAll(querySnapshot.getDocuments());
                         mergeAndRebuildTickets();
+                        claimPendingWaterCredits(uid, querySnapshot.getDocuments());
                     }
                 });
     }
@@ -262,6 +277,7 @@ public class DataManager {
     public synchronized void stopListening() {
         detachListenersOnly();
         listeningUid = "";
+        waterClaimAttempted.clear();
         currentUserCampusRank = 0;
         pendingVerificationCount = 0;
         overallEntries.clear();
@@ -530,6 +546,23 @@ public class DataManager {
         return result;
     }
 
+    /**
+     * Pending repairs the signed-in user can still act on: leaves out repairs they already confirmed
+     * and repairs assigned to them as staff, so the home banner does not keep asking for a vote
+     * that has been cast.
+     */
+    public List<Ticket> getPendingVerificationTicketsToReview() {
+        List<Ticket> result = new ArrayList<>();
+        String uid = listeningUid;
+        for (Ticket t : getPendingVerificationTickets()) {
+            if (uid != null && (t.getVerifierUids().contains(uid) || uid.equals(t.getAssignedStaffUid()))) {
+                continue;
+            }
+            result.add(t);
+        }
+        return result;
+    }
+
     /** Returns all tickets submitted by the currently signed-in resident (newest first). */
     public List<Ticket> getCurrentUserTickets() {
         List<Ticket> result = new ArrayList<>();
@@ -633,9 +666,9 @@ public class DataManager {
                             .addOnSuccessListener(uri -> commitUpvoteTransaction(
                                     uid, ticketId, uri != null ? uri.toString() : null, optionalAddOnNote, callback))
                             .addOnFailureListener(err -> {
-                                String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpeg);
+                                String fallbackRef = PhotoStore.saveFallback(db, uid, jpeg);
                                 commitUpvoteTransaction(uid, ticketId,
-                                        fallbackDataUri.isEmpty() ? null : fallbackDataUri, optionalAddOnNote, callback);
+                                        fallbackRef.isEmpty() ? null : fallbackRef, optionalAddOnNote, callback);
                             });
                 } catch (Exception e) {
                     mainHandler.post(() -> commitUpvoteTransaction(uid, ticketId, null, optionalAddOnNote, callback));
@@ -706,15 +739,12 @@ public class DataManager {
                     }
 
                     transaction.update(ticketRef, updates);
+                    // KI-06: the +3 XP is written in the same transaction and cites this upvote
+                    XpLedger.claim(transaction, db, uid, XpLedger.TYPE_UPVOTE, ticketId, XpLedger.XP_UPVOTE, 0.0);
                     return null;
                 })
                 .addOnSuccessListener(unused -> {
-                    final int xpAward = 3;
-                    Map<String, Object> userUpdates = new HashMap<>();
-                    userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
-                    db.collection(COLLECTION_USERS).document(uid)
-                            .set(userUpdates, SetOptions.merge())
-                            .addOnFailureListener(e -> Log.w(TAG, "Failed updating upvote XP: " + e.getMessage()));
+                    final int xpAward = XpLedger.XP_UPVOTE;
                     if (callback != null) {
                         callback.onSuccess(ticketId, xpAward, 0.0);
                     }
@@ -816,6 +846,8 @@ public class DataManager {
                             updates.put("estimatedWaterSavedLiters", waterSaved);
                         }
                         transaction.update(ticketRef, updates);
+                        // KI-06: +5 XP and verificationsCount+1 in the same transaction, citing this vote
+                        XpLedger.claim(transaction, db, uid, XpLedger.TYPE_VERIFY, ticketId, XpLedger.XP_VERIFY, 0.0);
                         return new VerifyOutcome(true, shouldResolve, reporterUid, waterSaved);
                     } else {
                         Map<String, Object> historyEntry = new HashMap<>();
@@ -830,29 +862,26 @@ public class DataManager {
                         updates.put(Ticket.FIELD_UPDATED_AT, now);
                         updates.put(Ticket.FIELD_URGENT_DISPATCH, true);
                         updates.put("reopenCount", FieldValue.increment(1));
+                        // QA observation (TC-41): a reopened ticket goes back to the shared queue
+                        // instead of staying with the technician whose fix did not hold.
+                        updates.put(Ticket.FIELD_ASSIGNED_STAFF_UID, null);
+                        updates.put(Ticket.FIELD_ASSIGNED_STAFF_NAME, null);
+                        updates.put(Ticket.FIELD_DISPATCHED_AT, null);
                         updates.put(Ticket.FIELD_STATUS_HISTORY, FieldValue.arrayUnion(historyEntry));
                         transaction.update(ticketRef, updates);
                         return new VerifyOutcome(false, false, reporterUid, 0.0);
                     }
                 })
                 .addOnSuccessListener(outcome -> {
-                    final int xpAward = outcome.confirmed ? 5 : 0;
+                    final int xpAward = outcome.confirmed ? XpLedger.XP_VERIFY : 0;
                     if (outcome.confirmed) {
-                        Map<String, Object> verifierUpdates = new HashMap<>();
-                        verifierUpdates.put(LoginScreen.KEY_VERIFICATIONS_COUNT, FieldValue.increment(1));
-                        verifierUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
-                        db.collection(COLLECTION_USERS).document(uid)
-                                .set(verifierUpdates, SetOptions.merge())
-                                .addOnSuccessListener(u -> checkAndAwardMilestoneBadges(uid))
-                                .addOnFailureListener(e -> Log.w(TAG, "Failed updating verify XP: " + e.getMessage()));
-
-                        if (outcome.resolved && outcome.waterSaved > 0.0 && !outcome.reporterUid.isEmpty()) {
-                            Map<String, Object> reporterUpdates = new HashMap<>();
-                            reporterUpdates.put(LoginScreen.KEY_WATER_SAVED, FieldValue.increment(outcome.waterSaved));
-                            db.collection(COLLECTION_USERS).document(outcome.reporterUid)
-                                    .set(reporterUpdates, SetOptions.merge())
-                                    .addOnSuccessListener(u -> checkAndAwardMilestoneBadges(outcome.reporterUid))
-                                    .addOnFailureListener(e -> Log.w(TAG, "Failed crediting reporter water saved: " + e.getMessage()));
+                        checkAndAwardMilestoneBadges(uid);
+                        // KI-07/KI-13: nobody writes to another user's profile any more. When the
+                        // reporter is the one closing the ticket, claim the water credit now; otherwise
+                        // the reporter's own app claims it (and the Water Saver badge) when it sees the
+                        // ticket resolved, see claimPendingWaterCredits().
+                        if (outcome.resolved && uid.equals(outcome.reporterUid)) {
+                            claimWaterCredit(uid, ticketId);
                         }
                     }
                     if (callback != null) {
@@ -914,7 +943,9 @@ public class DataManager {
                     ? DateUtils.getRelativeTimeSpanString(createdMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
                     : "Just now";
 
-            int xp = "RESOLVED".equalsIgnoreCase(status) ? 15 : 10;
+            // +10 for the report, +5 more only if the reporter confirmed the fix themselves
+            int xp = XpLedger.XP_REPORT
+                    + (getStrList(doc, Ticket.FIELD_VERIFIER_UIDS).contains(myUid) ? XpLedger.XP_VERIFY : 0);
             userSubmissions.add(new UserSubmission(
                     doc.getId(),
                     location + " • " + issueType,
@@ -1054,6 +1085,27 @@ public class DataManager {
                                      boolean urgentDispatch,
                                      @Nullable List<Uri> photoUris,
                                      @Nullable OnSubmitCallback callback) {
+        submitIncidentReport(context, zone, block, floor, stallId, issueType, description,
+                severity, severityScore, urgentDispatch, photoUris, null, callback);
+    }
+
+    /**
+     * As above, plus optional extra ticket fields such as the AI engine and whether Gemini actually
+     * checked the photo ("aiEngine", "aiPhotoVerified", "aiConfidence"; KI-02).
+     */
+    public void submitIncidentReport(@NonNull Context context,
+                                     @NonNull String zone,
+                                     @NonNull String block,
+                                     @NonNull String floor,
+                                     @NonNull String stallId,
+                                     @NonNull String issueType,
+                                     @NonNull String description,
+                                     @NonNull String severity,
+                                     int severityScore,
+                                     boolean urgentDispatch,
+                                     @Nullable List<Uri> photoUris,
+                                     @Nullable Map<String, Object> extraFields,
+                                     @Nullable OnSubmitCallback callback) {
         ensureListening(context);
 
         FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
@@ -1078,11 +1130,11 @@ public class DataManager {
             uploadPhotoAtIndex(appCtx, uid, boundedUris, 0, uploadedUrls, () ->
                     writeIncidentTicketToFirestore(
                             uid, zone, block, floor, stallId, issueType, description,
-                            severity, severityScore, urgentDispatch, uploadedUrls, callback));
+                            severity, severityScore, urgentDispatch, uploadedUrls, extraFields, callback));
         } else {
             writeIncidentTicketToFirestore(
                     uid, zone, block, floor, stallId, issueType, description,
-                    severity, severityScore, urgentDispatch, Collections.emptyList(), callback);
+                    severity, severityScore, urgentDispatch, Collections.emptyList(), extraFields, callback);
         }
     }
 
@@ -1100,6 +1152,14 @@ public class DataManager {
         ioExecutor.execute(() -> {
             try {
                 byte[] jpeg = ImageCompressor.compressForUpload(appCtx.getContentResolver(), uri);
+                if (storageUnavailableThisSession) {
+                    String fallbackRef = PhotoStore.saveFallback(db, uid, jpeg);
+                    if (!fallbackRef.isEmpty()) {
+                        uploadedUrls.add(fallbackRef);
+                    }
+                    uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
+                    return;
+                }
                 String path = "incident_photos/" + uid + "/" + System.currentTimeMillis() + "_" + index + ".jpg";
                 StorageReference ref = storage.getReference().child(path);
                 StorageMetadata meta = new StorageMetadata.Builder().setContentType("image/jpeg").build();
@@ -1115,12 +1175,15 @@ public class DataManager {
                             uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
                         })
                         .addOnFailureListener(e -> {
-                            if (index == 0) {
-                                Log.w(TAG, "Storage unavailable, using compact Firestore photo fallback: " + e.getMessage());
-                                String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpeg);
-                                if (!fallbackDataUri.isEmpty()) {
-                                    uploadedUrls.add(fallbackDataUri);
-                                }
+                            // KI-03: every photo (not only the first) goes to its own ticketPhotos
+                            // document; the ticket keeps a short reference instead of ~17 KB of base64.
+                            Log.w(TAG, "Storage unavailable, saving photo to ticketPhotos: " + e.getMessage());
+                            if (isStorageMissing(e)) {
+                                storageUnavailableThisSession = true;
+                            }
+                            String fallbackRef = PhotoStore.saveFallback(db, uid, jpeg);
+                            if (!fallbackRef.isEmpty()) {
+                                uploadedUrls.add(fallbackRef);
                             }
                             uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
                         });
@@ -1129,6 +1192,14 @@ public class DataManager {
                 uploadPhotoAtIndex(appCtx, uid, uris, index + 1, uploadedUrls, onAllFinished);
             }
         });
+    }
+
+    private static boolean isStorageMissing(@Nullable Exception e) {
+        if (!(e instanceof StorageException)) return false;
+        int code = ((StorageException) e).getErrorCode();
+        return code == StorageException.ERROR_OBJECT_NOT_FOUND
+                || code == StorageException.ERROR_BUCKET_NOT_FOUND
+                || code == StorageException.ERROR_PROJECT_NOT_FOUND;
     }
 
     private void writeIncidentTicketToFirestore(String uid,
@@ -1142,10 +1213,11 @@ public class DataManager {
                                                 int severityScore,
                                                 boolean urgentDispatch,
                                                 List<String> photoUrls,
+                                                @Nullable Map<String, Object> extraFields,
                                                 @Nullable OnSubmitCallback callback) {
         double flowRateLpm = WaterSavingsCalculator.flowRateForIssue(issueType);
         double estimatedWaterSaved = WaterSavingsCalculator.calculateWaterSavedLiters(flowRateLpm, 1.0);
-        final int xpAward = 10;
+        final int xpAward = XpLedger.XP_REPORT;
 
         String primaryPhotoUrl = (photoUrls != null && !photoUrls.isEmpty()) ? photoUrls.get(0) : "";
         List<String> safePhotoUrls = photoUrls != null ? new ArrayList<>(photoUrls) : new ArrayList<>();
@@ -1178,19 +1250,23 @@ public class DataManager {
         ticketData.put(Ticket.FIELD_CREATED_AT, now);
         ticketData.put(Ticket.FIELD_UPDATED_AT, now);
         ticketData.put(Ticket.FIELD_STATUS_HISTORY, Collections.singletonList(initialHistory));
+        if (extraFields != null) {
+            for (Map.Entry<String, Object> extra : extraFields.entrySet()) {
+                if (!ticketData.containsKey(extra.getKey())) {
+                    ticketData.put(extra.getKey(), extra.getValue());
+                }
+            }
+        }
 
-        db.collection(COLLECTION_TICKETS)
-                .add(ticketData)
-                .addOnSuccessListener(docRef -> {
-                    Map<String, Object> userUpdates = new HashMap<>();
-                    userUpdates.put(LoginScreen.KEY_REPORTS_COUNT, FieldValue.increment(1));
-                    userUpdates.put(LoginScreen.KEY_XP, FieldValue.increment(xpAward));
-
-                    db.collection(COLLECTION_USERS).document(uid)
-                            .set(userUpdates, SetOptions.merge())
-                            .addOnSuccessListener(u -> checkAndAwardMilestoneBadges(uid))
-                            .addOnFailureListener(e -> Log.w(TAG, "Failed updating user XP stats: " + e.getMessage()));
-
+        // KI-06: the ticket, its +10 XP ledger entry and reportsCount+1 are one atomic batch,
+        // so the security rules can check that the XP really belongs to this new ticket.
+        DocumentReference docRef = db.collection(COLLECTION_TICKETS).document();
+        WriteBatch batch = db.batch();
+        batch.set(docRef, ticketData);
+        XpLedger.claim(batch, db, uid, XpLedger.TYPE_REPORT, docRef.getId(), xpAward, 0.0);
+        batch.commit()
+                .addOnSuccessListener(unused -> {
+                    checkAndAwardMilestoneBadges(uid);
                     if (callback != null) {
                         callback.onSuccess(docRef.getId(), xpAward, estimatedWaterSaved);
                     }
@@ -1203,47 +1279,80 @@ public class DataManager {
     }
 
     /**
-     * Idempotently awards milestone badge bonus XP tracked via `unlockedBadges` on users/{uid}:
+     * Awards milestone badges to the signed-in user, one ledger entry per badge (KI-06/KI-13):
      * - first_drop (+25 XP at >= 1 report)
      * - quick_reporter (+50 XP at >= 5 reports)
      * - water_saver (+100 XP at >= 500 L water saved)
+     * Each badge is its own transaction, so the rules can check its single XP amount and condition.
+     * Only ever called for the current user: the rules refuse writes to anyone else's profile.
      */
     private void checkAndAwardMilestoneBadges(@NonNull String uid) {
         if (uid.isEmpty()) return;
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (fbUser == null || !uid.equals(fbUser.getUid())) return;
         DocumentReference userRef = db.collection(COLLECTION_USERS).document(uid);
-        db.<Void>runTransaction(transaction -> {
-                    DocumentSnapshot snap = transaction.get(userRef);
-                    if (!snap.exists()) return null;
+        userRef.get().addOnSuccessListener(snap -> {
+            if (snap == null || !snap.exists()) return;
+            String badge = XpLedger.nextEarnedBadge(
+                    getInt(snap, LoginScreen.KEY_REPORTS_COUNT, 0),
+                    getDouble(snap, LoginScreen.KEY_WATER_SAVED, 0.0),
+                    getStrList(snap, XpLedger.FIELD_UNLOCKED_BADGES));
+            if (badge == null) return;
+            db.<Void>runTransaction(transaction -> {
+                        DocumentSnapshot fresh = transaction.get(userRef);
+                        DocumentSnapshot event = transaction.get(XpLedger.eventRef(db, uid, XpLedger.TYPE_BADGE, badge));
+                        if (event.exists() || getStrList(fresh, XpLedger.FIELD_UNLOCKED_BADGES).contains(badge)) {
+                            return null;
+                        }
+                        XpLedger.claim(transaction, db, uid, XpLedger.TYPE_BADGE, badge, XpLedger.xpForBadge(badge), 0.0);
+                        return null;
+                    })
+                    // one badge per round; check again for the next one
+                    .addOnSuccessListener(unused -> checkAndAwardMilestoneBadges(uid))
+                    .addOnFailureListener(e -> Log.w(TAG, "Milestone badge " + badge + " failed: " + e.getMessage()));
+        });
+    }
 
-                    int reports = getInt(snap, LoginScreen.KEY_REPORTS_COUNT, 0);
-                    double waterSaved = getDouble(snap, LoginScreen.KEY_WATER_SAVED, 0.0);
-                    List<String> unlocked = getStrList(snap, "unlockedBadges");
+    /**
+     * KI-13: when one of my tickets has been verified as fixed by other residents, credit its water
+     * saved to my own profile (and then check the Water Saver badge). The closing resident can no
+     * longer write to my profile, so the reporter's app does it, once per ticket.
+     */
+    private void claimPendingWaterCredits(@NonNull String uid, @NonNull List<DocumentSnapshot> myTickets) {
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (fbUser == null || !uid.equals(fbUser.getUid())) return;
+        for (DocumentSnapshot doc : myTickets) {
+            if (doc.getMetadata().hasPendingWrites()) continue;
+            if (!TicketStatus.RESOLVED.name().equalsIgnoreCase(getStr(doc, Ticket.FIELD_STATUS, ""))) continue;
+            if (!Ticket.RESOLUTION_VERIFIED_FIX.equalsIgnoreCase(getStr(doc, Ticket.FIELD_RESOLUTION_TYPE, ""))) continue;
+            if (getDouble(doc, "estimatedWaterSavedLiters", 0.0) <= 0.0) continue;
+            if (!uid.equals(getStr(doc, Ticket.FIELD_REPORTER_UID, ""))) continue;
+            claimWaterCredit(uid, doc.getId());
+        }
+    }
 
-                    int bonusXp = 0;
-                    List<String> newlyUnlocked = new ArrayList<>();
-                    if (reports >= 1 && !unlocked.contains("first_drop")) {
-                        newlyUnlocked.add("first_drop");
-                        bonusXp += 25;
-                    }
-                    if (reports >= 5 && !unlocked.contains("quick_reporter")) {
-                        newlyUnlocked.add("quick_reporter");
-                        bonusXp += 50;
-                    }
-                    if (waterSaved >= 500.0 && !unlocked.contains("water_saver")) {
-                        newlyUnlocked.add("water_saver");
-                        bonusXp += 100;
-                    }
-                    if (!newlyUnlocked.isEmpty()) {
-                        List<String> updatedBadges = new ArrayList<>(unlocked);
-                        updatedBadges.addAll(newlyUnlocked);
-                        Map<String, Object> updates = new HashMap<>();
-                        updates.put("unlockedBadges", updatedBadges);
-                        updates.put(LoginScreen.KEY_XP, FieldValue.increment(bonusXp));
-                        transaction.update(userRef, updates);
-                    }
-                    return null;
+    private void claimWaterCredit(@NonNull String uid, @NonNull String ticketId) {
+        synchronized (waterClaimAttempted) {
+            if (!waterClaimAttempted.add(ticketId)) return;
+        }
+        DocumentReference ticketRef = db.collection(COLLECTION_TICKETS).document(ticketId);
+        DocumentReference eventRef = XpLedger.eventRef(db, uid, XpLedger.TYPE_WATER, ticketId);
+        db.<Boolean>runTransaction(transaction -> {
+                    DocumentSnapshot event = transaction.get(eventRef);
+                    if (event.exists()) return false;
+                    DocumentSnapshot ticket = transaction.get(ticketRef);
+                    double liters = getDouble(ticket, "estimatedWaterSavedLiters", 0.0);
+                    if (liters <= 0.0) return false;
+                    XpLedger.claim(transaction, db, uid, XpLedger.TYPE_WATER, ticketId, 0, liters);
+                    return true;
                 })
-                .addOnFailureListener(e -> Log.w(TAG, "Milestone badge check failed: " + e.getMessage()));
+                .addOnSuccessListener(credited -> {
+                    if (Boolean.TRUE.equals(credited)) {
+                        Log.i(TAG, "Credited water saved for ticket " + ticketId);
+                        checkAndAwardMilestoneBadges(uid);
+                    }
+                })
+                .addOnFailureListener(e -> Log.w(TAG, "Water credit for " + ticketId + " failed: " + e.getMessage()));
     }
 
     // ---- Getters (compatible with Edrian's API) ----

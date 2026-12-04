@@ -1,0 +1,2 @@
+Decoded from docs/qa/screenshots/retest/R25_qr_cubicle_sticker.png with ZXing core 3.4.1 (QRCodeReader, TRY_HARDER):
+QR_CODE: jiesync://door?zone=KK10&block=Block%20B&floor=Ground%20Floor&stall=Male%20Cubicle%202

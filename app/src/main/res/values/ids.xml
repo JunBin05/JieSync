@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- KI-17: remembers a screen's own bottom padding before the dock clearance is added -->
+    <item name="tag_base_padding_bottom" type="id" />
+</resources>

@@ -1,5 +1,7 @@
 package my.edu.um.jiesync.ui;
 
+import my.edu.um.jiesync.data.PhotoStore;
+import my.edu.um.jiesync.util.BrandColors;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -778,7 +780,7 @@ public class OperationsQueueScreen extends Fragment
         btnAssignStaff.setTextColor(Color.WHITE);
         btnAssignStaff.setTextSize(12f);
         btnAssignStaff.setTypeface(null, Typeface.BOLD);
-        btnAssignStaff.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnAssignStaff.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
         btnAssignStaff.setCornerRadius(dp(12));
         btnAssignStaff.setInsetTop(0);
         btnAssignStaff.setInsetBottom(0);
@@ -1252,7 +1254,7 @@ public class OperationsQueueScreen extends Fragment
                     btnAct.setInsetBottom(0);
                     btnAct.setCornerRadius(dp(12));
                     btnAct.setBackgroundTintList(ColorStateList.valueOf(
-                            t.getStatus() == TicketStatus.DISPATCHED ? primary : emerald));
+                            t.getStatus() == TicketStatus.DISPATCHED ? BrandColors.primaryFill(requireContext()) : BrandColors.successFill(requireContext())));
                     btnAct.setOnClickListener(v -> {
                         dismiss.run();
                         onPrimaryAction(t);
@@ -1330,7 +1332,7 @@ public class OperationsQueueScreen extends Fragment
             MaterialButton b = statusFilterChips[i];
             if (b == null) continue;
             boolean sel = keys[i].equals(statusFilter);
-            b.setBackgroundTintList(ColorStateList.valueOf(sel ? primary : glassFill));
+            b.setBackgroundTintList(ColorStateList.valueOf(sel ? BrandColors.primaryFill(requireContext()) : glassFill));
             b.setTextColor(sel ? onPrimary : textPrimary);
             b.setStrokeColor(ColorStateList.valueOf(sel ? primary : glassStroke));
             b.setStrokeWidth(sel ? 0 : 2);
@@ -1349,7 +1351,7 @@ public class OperationsQueueScreen extends Fragment
             MaterialButton b = mapFilterChips[i];
             if (b == null) continue;
             boolean sel = cats[i].equals(opsMapCategory);
-            b.setBackgroundTintList(ColorStateList.valueOf(sel ? primary : glassFill));
+            b.setBackgroundTintList(ColorStateList.valueOf(sel ? BrandColors.primaryFill(requireContext()) : glassFill));
             b.setTextColor(sel ? Color.WHITE : textPrimary);
             b.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
         }
@@ -1481,8 +1483,8 @@ public class OperationsQueueScreen extends Fragment
                         + ". The reporting resident will be notified immediately.",
                 next == TicketStatus.DISPATCHED ? "Accept & Dispatch" : "Start Repair",
                 next == TicketStatus.DISPATCHED
-                        ? ContextCompat.getColor(requireContext(), R.color.emerald_green)
-                        : resolveThemeColor(androidx.appcompat.R.attr.colorPrimary),
+                        ? BrandColors.successFill(requireContext())
+                        : BrandColors.primaryFill(requireContext()),
                 () -> advanceStatus(ticket, current, next)
         );
     }
@@ -1566,7 +1568,7 @@ public class OperationsQueueScreen extends Fragment
         btnCamera.setTextColor(Color.WHITE);
         btnCamera.setTextSize(14f);
         btnCamera.setTypeface(null, Typeface.BOLD);
-        btnCamera.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnCamera.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
         btnCamera.setCornerRadius(dp(15));
         btnCamera.setOnClickListener(v -> {
             proofTicketId = ticket.getId();
@@ -1583,7 +1585,7 @@ public class OperationsQueueScreen extends Fragment
         btnGallery.setTextColor(Color.WHITE);
         btnGallery.setTextSize(14f);
         btnGallery.setTypeface(null, Typeface.BOLD);
-        btnGallery.setBackgroundTintList(ColorStateList.valueOf(primary));
+        btnGallery.setBackgroundTintList(ColorStateList.valueOf(BrandColors.primaryFill(requireContext())));
         btnGallery.setCornerRadius(dp(15));
         btnGallery.setOnClickListener(v -> {
             proofTicketId = ticket.getId();
@@ -2020,7 +2022,7 @@ public class OperationsQueueScreen extends Fragment
             } else {
                 btnAdvance.setText(primaryLabelForStatus(t.getStatus()));
                 btnAdvance.setBackgroundTintList(ColorStateList.valueOf(
-                        t.getStatus() == TicketStatus.DISPATCHED ? primary : emerald));
+                        t.getStatus() == TicketStatus.DISPATCHED ? BrandColors.primaryFill(requireContext()) : BrandColors.successFill(requireContext())));
                 btnAdvance.setOnClickListener(v -> {
                     dismiss.run();
                     onPrimaryAction(t);
@@ -2049,7 +2051,7 @@ public class OperationsQueueScreen extends Fragment
                         "Release Ticket?",
                         "Ticket #" + t.getDisplayCode() + " will return to Reported status so another technician can pick it up.",
                         "Release Ticket",
-                        ContextCompat.getColor(requireContext(), R.color.amber_warn),
+                        BrandColors.warningFill(requireContext()),
                         () -> {
                             adapter.setBusy(t.getId(), true);
                             repository.releaseTicket(t.getId(), staffUid, isAdmin(), new TicketRepository.Callback() {
@@ -2176,7 +2178,7 @@ public class OperationsQueueScreen extends Fragment
     }
 
     private static boolean hasPhoto(@Nullable String url) {
-        return url != null && (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:image/"));
+        return PhotoStore.isDisplayable(url);
     }
 
     private void showPhotoPreviewOverlay(String title, String photoRef) {
@@ -2233,7 +2235,9 @@ public class OperationsQueueScreen extends Fragment
         View existing = contentRoot.findViewWithTag(tag);
         if (existing != null) contentRoot.removeView(existing);
 
-        final String[] selected = {"KK10", "Block B", "Ground Floor"};
+        // [3] = cubicle; ENTRANCE_ONLY makes an entrance sticker (resident then picks the cubicle)
+        final String entranceOnly = "Entrance (any cubicle)";
+        final String[] selected = {"KK10", "Block B", "Ground Floor", entranceOnly};
         final Bitmap[] currentSticker = {null};
 
         FrameLayout overlay = createBaseOverlay(tag, 26);
@@ -2250,14 +2254,14 @@ public class OperationsQueueScreen extends Fragment
         int pillBlueBg = ContextCompat.getColor(requireContext(), R.color.pill_blue_bg);
 
         TextView tvTitle = new TextView(requireContext());
-        tvTitle.setText("Restroom Entrance QR Generator");
+        tvTitle.setText("Restroom QR Generator");
         tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(18.5f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         sheet.addView(tvTitle);
 
         TextView tvSub = new TextView(requireContext());
-        tvSub.setText("Mount at a restroom entrance — scanning prefills Building, Block & Floor, and residents pick the cubicle or sink.");
+        tvSub.setText("Entrance sticker: scanning fills Building, Block & Floor. Cubicle sticker: also fills the cubicle, so residents only take a photo and submit.");
         tvSub.setTextColor(textSecondary);
         tvSub.setTextSize(12f);
         tvSub.setPadding(0, dp(3), 0, dp(12));
@@ -2289,6 +2293,11 @@ public class OperationsQueueScreen extends Fragment
         row1.addView(btnFloor, c3);
         body.addView(row1);
 
+        MaterialButton btnStall = createQrPickerChip(selected[3], pillBlueBg, primary);
+        LinearLayout.LayoutParams c4 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        c4.topMargin = dp(6);
+        body.addView(btnStall, c4);
+
         MaterialCardView qrCard = new MaterialCardView(requireContext());
         LinearLayout.LayoutParams qrCardLp = new LinearLayout.LayoutParams(dp(220), dp(264));
         qrCardLp.topMargin = dp(12);
@@ -2317,12 +2326,14 @@ public class OperationsQueueScreen extends Fragment
             btnBuilding.setText(selected[0] + " ▾");
             btnBlock.setText(selected[1] + " ▾");
             btnFloor.setText(selected[2] + " ▾");
-            Bitmap sticker = DoorQrCodec.renderDoorSticker(selected[0], selected[1], selected[2]);
+            btnStall.setText(selected[3] + " ▾");
+            String stallOrNull = entranceOnly.equals(selected[3]) ? null : selected[3];
+            Bitmap sticker = DoorQrCodec.renderDoorSticker(selected[0], selected[1], selected[2], stallOrNull);
             if (sticker != null) {
                 currentSticker[0] = sticker;
                 ivQr.setImageBitmap(sticker);
             }
-            tvPayload.setText(DoorQrCodec.encodePayload(selected[0], selected[1], selected[2]));
+            tvPayload.setText(DoorQrCodec.encodePayload(selected[0], selected[1], selected[2], stallOrNull));
         };
         refreshQr.run();
 
@@ -2349,6 +2360,14 @@ public class OperationsQueueScreen extends Fragment
                     selected[2] = val;
                     refreshQr.run();
                 }));
+        String[] stallOptions = new String[ReportIncidentScreen.CUBICLES.length + 1];
+        stallOptions[0] = entranceOnly;
+        System.arraycopy(ReportIncidentScreen.CUBICLES, 0, stallOptions, 1, ReportIncidentScreen.CUBICLES.length);
+        btnStall.setOnClickListener(v -> showLiquidPickerSheet("Sticker for",
+                stallOptions, selected[3], "jiesync_ops_option_picker", val -> {
+                    selected[3] = val;
+                    refreshQr.run();
+                }));
 
         int maxScrollH = Math.min(dp(370), (int) (getResources().getDisplayMetrics().heightPixels * 0.50f));
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
@@ -2362,9 +2381,10 @@ public class OperationsQueueScreen extends Fragment
         btnShare.setTextColor(Color.WHITE);
         btnShare.setTextSize(14f);
         btnShare.setTypeface(null, Typeface.BOLD);
-        btnShare.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnShare.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
         btnShare.setCornerRadius(dp(15));
-        btnShare.setOnClickListener(v -> shareQrSticker(currentSticker[0], selected[0], selected[1], selected[2]));
+        btnShare.setOnClickListener(v -> shareQrSticker(currentSticker[0], selected[0], selected[1],
+                entranceOnly.equals(selected[3]) ? selected[2] : selected[2] + "_" + selected[3]));
         sheet.addView(btnShare);
 
         sheet.addView(createCloseSheetButton("Close", dismiss));
@@ -2586,7 +2606,7 @@ public class OperationsQueueScreen extends Fragment
             btnAssignStaff.setTextColor(Color.WHITE);
             btnAssignStaff.setTextSize(12.5f);
             btnAssignStaff.setTypeface(null, Typeface.BOLD);
-            btnAssignStaff.setBackgroundTintList(ColorStateList.valueOf(emerald));
+            btnAssignStaff.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
             btnAssignStaff.setCornerRadius(dp(12));
             btnAssignStaff.setInsetTop(0);
             btnAssignStaff.setInsetBottom(0);

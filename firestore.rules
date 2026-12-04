@@ -59,6 +59,12 @@ service cloud.firestore {
         && (
           (
             changed.hasOnly(['status', 'verifierUids', 'updatedAt', 'statusHistory', 'resolutionType', 'resolvedAt', 'estimatedWaterSavedLiters'])
+            // KI-07: the estimate becomes the reporter's water credit, so keep it within the calculator's
+            // maximum (2 L/min for 24 h = 2,880 L)
+            && (!changed.hasAny(['estimatedWaterSavedLiters'])
+                || (request.resource.data.estimatedWaterSavedLiters is number
+                    && request.resource.data.estimatedWaterSavedLiters >= 0
+                    && request.resource.data.estimatedWaterSavedLiters <= 2880))
             && request.auth.uid in request.resource.data.verifierUids
             && !(request.auth.uid in resource.data.get('verifierUids', []))
             && (
@@ -74,11 +80,108 @@ service cloud.firestore {
             )
           ) ||
           (
-            changed.hasOnly(['status', 'verifierUids', 'updatedAt', 'urgentDispatch', 'reopenCount', 'statusHistory'])
+            changed.hasOnly(['status', 'verifierUids', 'updatedAt', 'urgentDispatch', 'reopenCount', 'statusHistory',
+                             'assignedStaffUid', 'assignedStaffName', 'dispatchedAt'])
             && request.resource.data.status == 'REPORTED'
             && request.resource.data.urgentDispatch == true
+            && request.resource.data.verifierUids.size() == 0
+            // a reopened ticket returns to the shared queue
+            && request.resource.data.get('assignedStaffUid', null) == null
           )
         );
+    }
+
+    // ---- XP and impact integrity (KI-06, KI-07, KI-13) ---------------------------------------
+    // Every change to xp, waterSavedLiters, reportsCount, verificationsCount or unlockedBadges must be
+    // written together with a new ledger entry xpEvents/{uid}_{type}_{ref}. The entry has a fixed amount
+    // per type and must point at a ticket (or badge) that, after the write, really shows the action.
+    // The profile must change by exactly that amount. Each entry can be created once and never edited.
+
+    function userAfter(uid) {
+      return getAfter(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function ticketAfter(ticketId) {
+      return getAfter(/databases/$(database)/documents/tickets/$(ticketId)).data;
+    }
+
+    function ticketPath(ticketId) {
+      return /databases/$(database)/documents/tickets/$(ticketId);
+    }
+
+    function badgeXp(badge) {
+      return badge == 'first_drop' ? 25 : (badge == 'quick_reporter' ? 50 : (badge == 'water_saver' ? 100 : -1));
+    }
+
+    function badgeEarned(badge, u) {
+      return (badge == 'first_drop' && u.get('reportsCount', 0) >= 1)
+        || (badge == 'quick_reporter' && u.get('reportsCount', 0) >= 5)
+        || (badge == 'water_saver' && u.get('waterSavedLiters', 0) >= 500);
+    }
+
+    function isValidXpEvent(eventId, e) {
+      let uid = request.auth.uid;
+      return e.keys().hasOnly(['uid', 'type', 'ref', 'xp', 'liters', 'createdAt'])
+        && e.uid == uid
+        && e.ref is string && e.ref.size() > 0 && e.ref.size() <= 128
+        && eventId == uid + '_' + e.type + '_' + e.ref
+        && e.createdAt == request.time
+        && e.xp is int && e.liters is number
+        && userAfter(uid).get('lastXpEvent', '') == eventId
+        && (
+          // the action must happen in this same write: a brand-new ticket, a new upvote, a new vote
+          (e.type == 'report' && e.xp == 10 && e.liters == 0
+            && !exists(ticketPath(e.ref))
+            && ticketAfter(e.ref).reporterUid == uid) ||
+          (e.type == 'upvote' && e.xp == 3 && e.liters == 0
+            && !(uid in get(ticketPath(e.ref)).data.get('upvoterUids', []))
+            && uid in ticketAfter(e.ref).get('upvoterUids', [])) ||
+          (e.type == 'verify' && e.xp == 5 && e.liters == 0
+            && !(uid in get(ticketPath(e.ref)).data.get('verifierUids', []))
+            && uid in ticketAfter(e.ref).get('verifierUids', [])) ||
+          (e.type == 'water' && e.xp == 0 && e.liters > 0
+            && ticketAfter(e.ref).reporterUid == uid
+            && ticketAfter(e.ref).status == 'RESOLVED'
+            && ticketAfter(e.ref).get('resolutionType', '') == 'VERIFIED_FIX'
+            && e.liters == ticketAfter(e.ref).get('estimatedWaterSavedLiters', 0)) ||
+          (e.type == 'badge' && e.xp == badgeXp(e.ref) && e.liters == 0
+            && badgeEarned(e.ref, userAfter(uid)))
+        );
+    }
+
+    function protectedUserKeys() {
+      return ['role', 'xp', 'waterSavedLiters', 'reportsCount', 'verificationsCount', 'unlockedBadges', 'lastXpEvent'];
+    }
+
+    // The profile change that matches ledger entry ev
+    function matchesXpEvent(before, after, ev) {
+      return ev.uid == request.auth.uid
+        && after.get('xp', 0) == before.get('xp', 0) + ev.xp
+        && after.get('waterSavedLiters', 0) == before.get('waterSavedLiters', 0) + ev.liters
+        && after.get('reportsCount', 0) == before.get('reportsCount', 0) + (ev.type == 'report' ? 1 : 0)
+        && after.get('verificationsCount', 0) == before.get('verificationsCount', 0) + (ev.type == 'verify' ? 1 : 0)
+        && (ev.type == 'badge'
+            ? (!(ev.ref in before.get('unlockedBadges', []))
+               && after.get('unlockedBadges', []).toSet() == before.get('unlockedBadges', []).toSet().union([ev.ref].toSet()))
+            : after.get('unlockedBadges', []) == before.get('unlockedBadges', []));
+    }
+
+    function isXpClaim() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let evId = after.get('lastXpEvent', '');
+      let evPath = /databases/$(database)/documents/xpEvents/$(evId);
+      return evId is string && evId != '' && evId != before.get('lastXpEvent', '')
+        && after.diff(before).affectedKeys().hasOnly(['xp', 'waterSavedLiters', 'reportsCount', 'verificationsCount', 'unlockedBadges', 'lastXpEvent'])
+        && !exists(evPath) && existsAfter(evPath)
+        && matchesXpEvent(before, after, getAfter(evPath).data);
+    }
+
+    // Older profiles without an xp field get it once, computed from their counts
+    function isXpBackfill() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['xp'])
+        && !('xp' in resource.data)
+        && request.resource.data.xp == resource.data.get('reportsCount', 0) * 10 + resource.data.get('verificationsCount', 0) * 5;
     }
 
     match /users/{uid} {
@@ -86,23 +189,43 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.auth.uid == uid
         && request.resource.data.get('role', 'STUDENT') == 'STUDENT'
-        && request.resource.data.get('xp', 0) == 0;
+        && request.resource.data.get('xp', 0) == 0
+        && request.resource.data.get('waterSavedLiters', 0) == 0
+        && request.resource.data.get('reportsCount', 0) == 0
+        && request.resource.data.get('verificationsCount', 0) == 0
+        && request.resource.data.get('unlockedBadges', []).size() == 0
+        && !('lastXpEvent' in request.resource.data);
       allow update: if isSignedIn() && (
-        (
-          request.auth.uid == uid
-          && request.resource.data.get('role', resource.data.get('role', 'STUDENT')) == resource.data.get('role', 'STUDENT')
-        ) ||
+        // own profile details (name, faculty, zone...), never the protected counters
+        (request.auth.uid == uid
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedUserKeys())) ||
+        (request.auth.uid == uid && isXpClaim()) ||
+        (request.auth.uid == uid && isXpBackfill()) ||
         (
           isAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
           && request.resource.data.role in ['STUDENT', 'STAFF', 'ADMIN']
-        ) ||
-        (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['waterSavedLiters'])
-          && request.resource.data.waterSavedLiters > resource.data.get('waterSavedLiters', 0)
-          && request.resource.data.waterSavedLiters <= resource.data.get('waterSavedLiters', 0) + 5000
         )
       );
+    }
+
+    match /xpEvents/{eventId} {
+      allow read: if isSignedIn() && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() && isValidXpEvent(eventId, request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // KI-03: fallback photos live in their own documents, so ticket listeners stay small
+    match /ticketPhotos/{photoId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'dataUri', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.dataUri is string
+        && request.resource.data.dataUri.matches('^data:image/(jpeg|png|webp);base64,.*')
+        && request.resource.data.dataUri.size() <= 400000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /pushTokens/{uid} {
@@ -113,7 +236,12 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
         && request.resource.data.reporterUid == request.auth.uid
-        && request.resource.data.status == 'REPORTED';
+        && request.resource.data.status == 'REPORTED'
+        // a new ticket starts with no votes, so nobody can pre-fill themselves to claim XP
+        && request.resource.data.get('upvoteCount', 0) == 0
+        && request.resource.data.get('upvoterUids', []).size() == 0
+        && request.resource.data.get('verifierUids', []).size() == 0
+        && !('resolutionType' in request.resource.data);
       allow update: if isSignedIn() && (
         isStaffTransition() ||
         isResidentUpvote() ||

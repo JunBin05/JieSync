@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Apple HIG-inspired Brand & Semantic Palette -->
-    <color name="cobalt_blue">#007AFF</color>          <!-- iOS System Blue -->
-    <color name="emerald_green">#10B981</color>        <!-- Refined Emerald -->
+    <!-- KI-14: brand colours darkened to pass WCAG 2.1 AA (>= 4.5:1) as text on light surfaces
+         and behind white text. values-night overrides the *text* tokens with lighter tints;
+         the *_fill tokens stay dark in both modes so white button labels always pass. -->
+    <color name="cobalt_blue">#0062CC</color>          <!-- 5.8:1 on white -->
+    <color name="emerald_green">#047857</color>        <!-- 5.5:1 on white -->
+    <color name="cobalt_fill">#0062CC</color>          <!-- button fill, white label 5.8:1 -->
+    <color name="emerald_fill">#047857</color>         <!-- button fill, white label 5.5:1 -->
+    <color name="amber_fill">#B45309</color>           <!-- button fill, white label 5.0:1 -->
+    <color name="text_primary_dark">#F9FAFB</color>
+    <color name="text_secondary_dark">#9CA3AF</color>
     <color name="water_blue">#EFF6FF</color>           <!-- Soft Water Tint -->
     <color name="dark_slate">#0F172A</color>           <!-- Deep High Contrast Ink -->
-    <color name="slate_gray">#64748B</color>           <!-- Secondary Label -->
+    <color name="slate_gray">#5B6878</color>           <!-- Secondary Label, 5.2:1 on app background, 4.8:1 on the header tint -->
     <color name="emergency_red">#FF3B30</color>        <!-- iOS System Red -->
     <color name="amber_warn">#F59E0B</color>
     <color name="pure_white">#FFFFFF</color>

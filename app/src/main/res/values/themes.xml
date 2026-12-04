@@ -20,5 +20,11 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
         <item name="elevationOverlayEnabled">false</item>
+        <item name="materialButtonStyle">@style/Widget.JieSync.Button</item>
+    </style>
+
+    <!-- KI-14: filled buttons use the dark *_fill token in both modes so the white label passes AA -->
+    <style name="Widget.JieSync.Button" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/button_primary_fill</item>
     </style>
 </resources>

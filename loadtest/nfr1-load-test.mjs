@@ -8,9 +8,12 @@
  * replays the exact queries the Android app runs on its dashboard (DataManager.java):
  *   1. users/{uid}                                  (profile listener)
  *   2. users orderBy xp DESC limit 60               (leaderboard listener)
- *   3. tickets where status IN [active statuses]    (active tickets listener)
+ *   3. tickets where status IN [active statuses] limit 200   (active tickets listener, KI-03)
  *   4. tickets where reporterUid == uid limit 30    (personal history listener)
- * and the report-submit write (create tickets/{id} with status REPORTED + a photo thumbnail).
+ * and the report-submit writes, as the app does them since the KI-03/KI-06 fixes:
+ *   a. ticketPhotos/{id}  the photo thumbnail in its own document (Cloud Storage fallback)
+ *   b. one batch: tickets/{id} (photoUrl = "fsphoto://{id}") + xpEvents ledger entry + users/{uid} xp/reportsCount
+ * plus photo_view: reading one ticketPhotos document, as when a resident opens a ticket's photo.
  *
  * MODES
  *   --target emulator  (default) Firebase Local Emulator Suite (Auth :9099, Firestore :8080).
@@ -49,7 +52,8 @@ const TARGET = (args.target || "emulator").toLowerCase();
 const USERS = parseInt(args.users || "100", 10);
 const ROUNDS = parseInt(args.rounds || (TARGET === "live" ? "1" : "3"), 10);
 const SEED_TICKETS = parseInt(args.seed || "40", 10);
-const PHOTO_KB = parseInt(args["photo-kb"] || "60", 10); // app falls back to base64 thumbnails in Firestore
+const PHOTO_KB = parseInt(args["photo-kb"] || "60", 10); // base64 thumbnail size in ticketPhotos/{id}
+const ACTIVE_LIMIT = 200; // DataManager.ACTIVE_TICKETS_LIMIT
 const THRESHOLD_MS = 3000;
 const IS_LIVE = TARGET === "live";
 
@@ -62,6 +66,9 @@ const API_KEY = IS_LIVE
   ? JSON.parse(readFileSync(join(ROOT, "app", "google-services.json"), "utf8")).client[0].api_key[0].current_key
   : "emulator-fake-key";
 const DOCS = `${FS_BASE}/projects/${PROJECT_ID}/databases/(default)/documents`;
+const DOC_NAME = (path) => `projects/${PROJECT_ID}/databases/(default)/documents/${path}`;
+const newId = () => Array.from({ length: 20 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 62)]).join("");
+const photoIds = []; // ticketPhotos written so far, for photo_view
 
 const ACTIVE_STATUSES = ["REPORTED", "DISPATCHED", "IN_REPAIR", "PENDING_VERIFICATION"];
 const ZONES = ["KK1", "KK4", "KK8", "KK12", "FSKTM", "ENG", "LIBRARY"];
@@ -110,7 +117,7 @@ async function signIn(email, password) {
   return { uid: r.localId, token: r.idToken };
 }
 
-function ticketDoc(uid, i) {
+function ticketDoc(uid, i, photoRef) {
   const [issue, severity, score, urgent] = ISSUES[i % ISSUES.length];
   const now = new Date();
   return fields({
@@ -118,7 +125,7 @@ function ticketDoc(uid, i) {
     stallId: `Cubicle ${1 + (i % 6)}`, issueType: issue, severity, severityScore: score, urgentDispatch: urgent,
     description: "NFR1 load test report", status: "REPORTED", upvoteCount: 0, upvoterUids: [],
     verifierUids: [], requiredConfirmations: 2, loadTest: true,
-    photoUrl: "data:image/jpeg;base64," + "A".repeat(PHOTO_KB * 1024),
+    photoUrl: photoRef, photoUrls: [photoRef],
     createdAt: now, updatedAt: now,
   });
 }
@@ -132,6 +139,7 @@ async function dashboardLoad(u) {
     runQuery(u.token, {
       from: [{ collectionId: "tickets" }],
       where: { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: v(ACTIVE_STATUSES) } },
+      limit: ACTIVE_LIMIT,
     }),
     runQuery(u.token, {
       from: [{ collectionId: "tickets" }],
@@ -144,7 +152,33 @@ async function dashboardLoad(u) {
 
 async function submitReport(u, i) {
   const t0 = performance.now();
-  await http("POST", `${DOCS}/tickets`, u.token, ticketDoc(u.uid, i));
+  // a. photo document (PhotoStore.saveFallback)
+  const photoId = newId();
+  await http("POST", `${DOCS}:commit`, u.token, { writes: [{
+    update: { name: DOC_NAME(`ticketPhotos/${photoId}`), ...fields({ ownerUid: u.uid, dataUri: "data:image/jpeg;base64," + "A".repeat(PHOTO_KB * 1024) }) },
+    updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+    currentDocument: { exists: false },
+  }] });
+  photoIds.push(photoId);
+  // b. ticket + XP ledger entry + profile counters in one batch (DataManager.writeIncidentTicketToFirestore)
+  const ticketId = newId();
+  const eventId = `${u.uid}_report_${ticketId}`;
+  await http("POST", `${DOCS}:commit`, u.token, { writes: [
+    { update: { name: DOC_NAME(`tickets/${ticketId}`), ...ticketDoc(u.uid, i, `fsphoto://${photoId}`) }, currentDocument: { exists: false } },
+    { update: { name: DOC_NAME(`xpEvents/${eventId}`), ...fields({ uid: u.uid, type: "report", ref: ticketId, xp: 10, liters: 0 }) },
+      updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }], currentDocument: { exists: false } },
+    { update: { name: DOC_NAME(`users/${u.uid}`), ...fields({ lastXpEvent: eventId }) }, updateMask: { fieldPaths: ["lastXpEvent"] },
+      updateTransforms: [{ fieldPath: "xp", increment: { integerValue: "10" } }, { fieldPath: "reportsCount", increment: { integerValue: "1" } }],
+      currentDocument: { exists: true } },
+  ] });
+  return performance.now() - t0;
+}
+
+// Opening one ticket photo (RemoteImageLoader fetches ticketPhotos/{id} on demand)
+async function photoView(u, i) {
+  const id = photoIds[i % photoIds.length];
+  const t0 = performance.now();
+  await http("GET", `${DOCS}/ticketPhotos/${id}`, u.token);
   return performance.now() - t0;
 }
 
@@ -180,7 +214,7 @@ async function main() {
     await Promise.all(users.map((u, i) =>
       http("PATCH", `${DOCS}/users/${u.uid}`, u.token, fields({
         name: `Load Tester ${i}`, email: `loadtest${i}@siswa.um.edu.my`, role: "STUDENT", xp: 0,
-        defaultZone: ZONES[i % ZONES.length], waterSavedLiters: 0,
+        defaultZone: ZONES[i % ZONES.length], waterSavedLiters: 0, reportsCount: 0, verificationsCount: 0,
       }))));
     console.log(`Seeding ${SEED_TICKETS} active tickets...`);
     await Promise.all(Array.from({ length: SEED_TICKETS }, (_, i) => submitReport(users[i % USERS], i)));
@@ -204,6 +238,11 @@ async function main() {
           samples.push({ round: r, vu, op: "submit_report", ms: await submitReport(u, r * 1000 + vu), ok: true });
         } catch (e) {
           samples.push({ round: r, vu, op: "submit_report", ms: NaN, ok: false, err: String(e.message || e) });
+        }
+        try {
+          samples.push({ round: r, vu, op: "photo_view", ms: await photoView(u, r * 1000 + vu), ok: true });
+        } catch (e) {
+          samples.push({ round: r, vu, op: "photo_view", ms: NaN, ok: false, err: String(e.message || e) });
         }
       }
     }));
@@ -229,7 +268,8 @@ async function main() {
   const outDir = join(ROOT, "loadtest", "results", `${stamp}_${TARGET}`);
   mkdirSync(outDir, { recursive: true });
 
-  const meta = `- Date: ${new Date().toString()}\n- Target: ${TARGET} (${IS_LIVE ? "Cloud Firestore, internet" : "Firebase Local Emulator Suite"})\n- Project: ${PROJECT_ID}\n- Concurrent virtual users: ${USERS}\n- Rounds: ${ROUNDS}\n- Photo thumbnail per submit: ${IS_LIVE ? "n/a (reads only)" : PHOTO_KB + " KB"}\n- Node ${process.version}, ${process.platform}`;
+  const meta = `- Date: ${new Date().toString()}\n- Target: ${TARGET} (${IS_LIVE ? "Cloud Firestore, internet" : "Firebase Local Emulator Suite"})\n- Project: ${PROJECT_ID}\n- Concurrent virtual users: ${USERS}\n- Rounds: ${ROUNDS}\n- Photo thumbnail per submit: ${IS_LIVE ? "n/a (reads only)" : PHOTO_KB + " KB, stored in ticketPhotos (not in the ticket)"}
+- Active-ticket query limit: ${ACTIVE_LIMIT}\n- Node ${process.version}, ${process.platform}`;
   const verdict = pass ? "PASS: p95 < 3000 ms, 0 errors" : "FAIL: p95 >= 3000 ms or errors occurred";
   const errorsList = samples.filter((s) => !s.ok).slice(0, 10).map((s) => `- ${s.op} (vu ${s.vu}): ${s.err}`).join("\n");
 
@@ -250,7 +290,7 @@ function htmlReport(rows, samples, meta, verdict, pass) {
   const W = 900, H = 340, PAD = 50;
   const ok = samples.filter((s) => s.ok);
   const maxY = Math.max(THRESHOLD_MS * 1.15, ...ok.map((s) => s.ms));
-  const colors = { dashboard_load: "#2563EB", submit_report: "#10B981" };
+  const colors = { dashboard_load: "#2563EB", submit_report: "#047857", photo_view: "#B45309" };
   const x = (i, n) => PAD + ((W - 2 * PAD) * i) / Math.max(1, n - 1);
   const y = (ms) => H - PAD - ((H - 2 * PAD) * ms) / maxY;
   const pts = Object.keys(colors).map((op) => {
@@ -280,7 +320,7 @@ background:${pass ? "#DCFCE7" : "#FEE2E2"};color:${pass ? "#166534" : "#991B1B"}
 <body><h1>UM JieSync: NFR 1 Load Test (100 concurrent users, &lt; 3 s)</h1>
 <pre>${meta}</pre><p class="v">${verdict}</p><h2>Latency summary (ms)</h2>
 <table><tr><th>Operation</th><th>Requests</th><th>Errors</th><th>Min</th><th>Avg</th><th>p50</th><th>p90</th><th>p95</th><th>p99</th><th>Max</th><th>% &lt; 3 s</th></tr>${tr}</table>
-<h2>Every request</h2><div class="legend"><span><i style="background:#2563EB"></i>dashboard_load</span><span><i style="background:#10B981"></i>submit_report</span></div>
+<h2>Every request</h2><div class="legend"><span><i style="background:#2563EB"></i>dashboard_load</span><span><i style="background:#047857"></i>submit_report</span><span><i style="background:#B45309"></i>photo_view</span></div>
 ${svg}</body></html>`;
 }
 

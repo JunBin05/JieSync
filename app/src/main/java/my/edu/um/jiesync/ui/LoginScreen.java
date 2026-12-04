@@ -68,6 +68,14 @@ public class LoginScreen extends Fragment {
     public static final String ROLE_ADMIN = "ADMIN";
 
     public static final String PREFS_NAME = "JieSyncSession";
+
+    /**
+     * KI-12: true from the moment Sign Out is tapped until FirebaseAuth.signOut() has actually run.
+     * The FCM token is deleted first (the rules need the user still signed in), so for up to a second
+     * the old user is still "current". Without this flag the new Login screen saw that user, auto-routed
+     * back to the home screen and was then left signed out (PERMISSION_DENIED on every read).
+     */
+    private static volatile boolean signOutInProgress = false;
     public static final String KEY_UID = "uid";
     public static final String KEY_EMAIL = "email";
     public static final String KEY_FULL_NAME = "fullName";
@@ -169,7 +177,7 @@ public class LoginScreen extends Fragment {
         UiMotion.playSubtleEntrance(view.findViewById(R.id.login_content_root));
 
         FirebaseUser currentUser = mAuth.getCurrentUser();
-        if (currentUser != null) {
+        if (currentUser != null && !signOutInProgress) {
             setLoading(true);
             fetchUserProfileAndRoute(currentUser.getUid(), currentUser.getEmail());
         }
@@ -564,11 +572,16 @@ public class LoginScreen extends Fragment {
     public static void logout(MainActivity activity) {
         FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
         String uid = currentUser != null ? currentUser.getUid() : getCurrentUserId(activity);
-        DataManager.getInstance().stopListening();
+        signOutInProgress = true;
         activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
-        activity.getSupportFragmentManager().popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
+        // KI-12: pop and replace in one reordered batch, so screens on the back stack (e.g. Heatmap
+        // under Verify or Profile) are not recreated and do not re-attach their Firestore listeners.
+        FragmentManager fm = activity.getSupportFragmentManager();
+        fm.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
         activity.loadFragment(new LoginScreen(), false);
-        PushTokenManager.clearTokenAndSignOut(uid);
+        fm.executePendingTransactions();
+        DataManager.getInstance().stopListening();
+        PushTokenManager.clearTokenAndSignOut(uid, () -> signOutInProgress = false);
     }
 
     private void setLoading(boolean loading) {

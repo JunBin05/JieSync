@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore;
 
 import my.edu.um.jiesync.notifications.NotificationHelper;
 import my.edu.um.jiesync.notifications.PushTokenManager;
+import my.edu.um.jiesync.notifications.TicketStatusCheckJob;
 import my.edu.um.jiesync.notifications.TicketStatusWatcher;
 import my.edu.um.jiesync.util.OfflineReportQueue;
 
@@ -34,8 +35,10 @@ public class JieSyncApp extends Application {
             if (user != null) {
                 PushTokenManager.syncTokenForCurrentUser();
                 TicketStatusWatcher.start(this, user.getUid());
+                TicketStatusCheckJob.schedule(this); // KI-04: updates while the app is closed
             } else {
                 TicketStatusWatcher.stop();
+                TicketStatusCheckJob.cancel(this);
             }
         });
     }

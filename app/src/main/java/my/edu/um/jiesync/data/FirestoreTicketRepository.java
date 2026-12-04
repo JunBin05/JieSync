@@ -26,7 +26,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import my.edu.um.jiesync.util.ImageCompressor;
 
 /**
  * Module 4 backend on Firebase:
@@ -184,12 +183,13 @@ public class FirestoreTicketRepository implements TicketRepository {
                 })
                 .addOnSuccessListener(downloadUrl -> commitProofTransaction(ticketRef, downloadUrl.toString(), staffUid, contractorNote, isAdmin, callback))
                 .addOnFailureListener(storageErr -> {
-                    String fallbackDataUri = ImageCompressor.toDataUriThumbnail(jpegBytes);
-                    if (fallbackDataUri.isEmpty()) {
+                    // KI-03: keep the photo out of the ticket document (see PhotoStore)
+                    String fallbackRef = PhotoStore.saveFallback(db, staffUid, jpegBytes);
+                    if (fallbackRef.isEmpty()) {
                         callback.onFailure(storageErr);
                         return;
                     }
-                    commitProofTransaction(ticketRef, fallbackDataUri, staffUid, contractorNote, isAdmin, callback);
+                    commitProofTransaction(ticketRef, fallbackRef, staffUid, contractorNote, isAdmin, callback);
                 });
     }
 

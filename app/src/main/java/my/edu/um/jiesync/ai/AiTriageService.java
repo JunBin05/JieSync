@@ -52,8 +52,11 @@ public final class AiTriageService {
 
     private static final String TAG = "AiTriageService";
     private static final String CLOUD_PROXY_URL = "https://asia-southeast1-um-jiesync.cloudfunctions.net/triageRestroomPhoto";
-    private static final String OFFLINE_ENGINE_LABEL = "Offline Smart Estimate (Confirm Tag)";
+    static final String OFFLINE_ENGINE_LABEL = "On-device estimate (photo not verified)";
+    static final int OFFLINE_MAX_CONFIDENCE = 60;
     private static volatile boolean cloudProxyUnavailableThisSession = false;
+    /** Set when Google rejects the configured key, so later photos skip straight to the fallback. */
+    private static volatile boolean geminiKeyRejectedThisSession = false;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
@@ -70,20 +73,23 @@ public final class AiTriageService {
         public final String engineLabel;
         public final boolean isValidFacilityPhoto;
         public final String rejectionReason;
+        /** True only when Gemini looked at the photo; false for the offline estimate (KI-02). */
+        public final boolean photoVerified;
 
         public AiTriageResult(int faultIndex, String issueTag, String severity, int severityScore,
                               boolean urgentDispatch, int confidencePercent,
                               String slaText, String routingNote,
                               String suggestedNote, String engineLabel) {
             this(faultIndex, issueTag, severity, severityScore, urgentDispatch, confidencePercent,
-                    slaText, routingNote, suggestedNote, engineLabel, true, "");
+                    slaText, routingNote, suggestedNote, engineLabel, true, "", true);
         }
 
         public AiTriageResult(int faultIndex, String issueTag, String severity, int severityScore,
                               boolean urgentDispatch, int confidencePercent,
                               String slaText, String routingNote,
                               String suggestedNote, String engineLabel,
-                              boolean isValidFacilityPhoto, String rejectionReason) {
+                              boolean isValidFacilityPhoto, String rejectionReason,
+                              boolean photoVerified) {
             this.faultIndex = faultIndex;
             this.issueTag = issueTag;
             this.severity = severity;
@@ -96,6 +102,7 @@ public final class AiTriageService {
             this.engineLabel = engineLabel;
             this.isValidFacilityPhoto = isValidFacilityPhoto;
             this.rejectionReason = rejectionReason != null ? rejectionReason : "";
+            this.photoVerified = photoVerified;
         }
     }
 
@@ -143,7 +150,7 @@ public final class AiTriageService {
                     }
                     if (result == null) {
                         String apiKey = BuildConfig.GEMINI_API_KEY != null ? BuildConfig.GEMINI_API_KEY.trim() : "";
-                        if (!apiKey.isEmpty()) {
+                        if (!apiKey.isEmpty() && !geminiKeyRejectedThisSession) {
                             result = tryGeminiVisionCloud(base64, apiKey, loc, notes);
                         }
                     }
@@ -216,6 +223,9 @@ public final class AiTriageService {
             JSONObject parsed = resp.has("result") ? resp.getJSONObject("result") : resp;
             return parseVisionJsonResult(parsed, loc, "Gemini 2.5 Flash (Cloud Proxy)");
         } catch (Exception e) {
+            // Unreachable (not deployed, connection reset): skip it for the rest of this session so later
+            // reports go straight to the next engine instead of waiting on the same failure again
+            cloudProxyUnavailableThisSession = true;
             Log.w(TAG, "Cloud Function proxy unavailable, falling back: " + e.getMessage());
             return null;
         } finally {
@@ -275,6 +285,13 @@ public final class AiTriageService {
             }
 
             int code = conn.getResponseCode();
+            if (code == 400 || code == 401 || code == 403) {
+                // KI-01: an invalid or restricted key fails the same way every time
+                geminiKeyRejectedThisSession = true;
+                Log.e(TAG, "Gemini rejected GEMINI_API_KEY (HTTP " + code + "). Put a valid Google AI Studio key "
+                        + "(starts with AIza) in local.properties and rebuild. Using the on-device estimate.");
+                return null;
+            }
             if (code < 200 || code >= 300) {
                 Log.w(TAG, "Gemini Vision HTTP " + code + ", falling back to on-device CV");
                 return null;
@@ -324,7 +341,7 @@ public final class AiTriageService {
         String sev = normalizeSeverity(parsed.optString("severity", "MEDIUM"));
         int score = Math.max(1, Math.min(5, parsed.optInt("severityScore", defaultScoreForSeverity(sev))));
         boolean urgent = parsed.optBoolean("urgentDispatch", "CRITICAL".equals(sev) || score >= 5);
-        int conf = Math.max(70, Math.min(99, parsed.optInt("confidence", 91)));
+        int conf = Math.max(1, Math.min(99, parsed.optInt("confidence", 85)));
         String sla = slaLabelForSeverity(sev, urgent);
         String routing = parsed.optString("routingNote", "").trim();
         if (routing.isEmpty()) routing = defaultRoutingForSeverity(sev, urgent);
@@ -332,154 +349,131 @@ public final class AiTriageService {
         if (note.isEmpty()) note = defaultNoteForIndex(idx, loc);
 
         return new AiTriageResult(idx, tag, sev, score, urgent, conf, sla, routing, note, engineLabel,
-                isValid, rejectionReason);
+                isValid, rejectionReason, true);
     }
 
-    private static AiTriageResult analyzeOnDeviceBitmap(Context context, @Nullable Uri photoUri, String loc, String userNotes) {
+    /**
+     * Offline fallback, used only when Gemini cannot be reached.
+     *
+     * KI-02: the old version trusted fault words in the notes before looking at the photo (so a black
+     * photo was accepted once the notes said "leak"), reported 85-94% confidence, and wrote notes that
+     * claimed things it had not seen. Now:
+     *   1. the blank / dark / unreadable photo check always runs first, whatever the notes say;
+     *   2. the fault is taken from the resident's own words when they name one, otherwise from
+     *      simple colour cues, and is labelled as an unverified estimate;
+     *   3. confidence is capped at {@link #OFFLINE_MAX_CONFIDENCE} and no maintenance note is
+     *      invented, so staff see the resident's words and the photo, not a made-up description.
+     * A pixel heuristic cannot tell a restroom from a swimming pool; that check needs Gemini, which
+     * is why offline results are marked "photo not verified" on the ticket.
+     */
+    static AiTriageResult analyzeOnDeviceBitmap(Context context, @Nullable Uri photoUri, String loc, String userNotes) {
         String lowerNotes = userNotes != null ? userNotes.toLowerCase(Locale.ROOT) : "";
-        if (!lowerNotes.isEmpty()) {
-            if (lowerNotes.contains("overflow") || lowerNotes.contains("flood") || lowerNotes.contains("burst")) {
-                return new AiTriageResult(0, "Toilet Overflow", "CRITICAL", 5, true, 88,
-                        slaLabelForSeverity("CRITICAL", true),
-                        defaultRoutingForSeverity("CRITICAL", true),
-                        defaultNoteForIndex(0, loc), OFFLINE_ENGINE_LABEL);
-            }
-            if (lowerNotes.contains("no water") || lowerNotes.contains("dry") || lowerNotes.contains("no pressure")) {
-                return new AiTriageResult(3, "Dry Shower / No Water", "HIGH", 4, false, 86,
-                        slaLabelForSeverity("HIGH", false),
-                        defaultRoutingForSeverity("HIGH", false),
-                        defaultNoteForIndex(3, loc), OFFLINE_ENGINE_LABEL);
-            }
-            if (lowerNotes.contains("bidet") || lowerNotes.contains("leak") || lowerNotes.contains("spray") || lowerNotes.contains("pipe")) {
-                return new AiTriageResult(1, "Broken Bidet Leak", "HIGH", 4, true, 87,
-                        slaLabelForSeverity("HIGH", true),
-                        defaultRoutingForSeverity("HIGH", true),
-                        defaultNoteForIndex(1, loc), OFFLINE_ENGINE_LABEL);
-            }
-            if (lowerNotes.contains("clog") || lowerNotes.contains("choke") || lowerNotes.contains("sink") || lowerNotes.contains("drain")) {
-                return new AiTriageResult(2, "Clogged Sink", "MEDIUM", 3, false, 85,
-                        slaLabelForSeverity("MEDIUM", false),
-                        defaultRoutingForSeverity("MEDIUM", false),
-                        defaultNoteForIndex(2, loc), OFFLINE_ENGINE_LABEL);
-            }
-        }
+
         Bitmap bmp = decodeSampledBitmap(context, photoUri);
-        if (bmp == null) {
-            return new AiTriageResult(0, "Toilet Overflow", "CRITICAL", 5, true, 90,
-                    slaLabelForSeverity("CRITICAL", true),
-                    defaultRoutingForSeverity("CRITICAL", true),
-                    defaultNoteForIndex(0, loc),
-                    OFFLINE_ENGINE_LABEL);
+        if (bmp == null && photoUri != null) {
+            return unreadablePhotoResult("We could not open this photo. Please retake it or pick another photo.");
         }
 
-        Bitmap scaled = Bitmap.createScaledBitmap(bmp, 64, 64, true);
-        if (scaled != bmp) bmp.recycle();
+        PixelStats stats = bmp != null ? PixelStats.of(bmp) : null;
+        if (bmp != null) bmp.recycle();
 
-        int w = scaled.getWidth();
-        int h = scaled.getHeight();
-        int total = w * h;
-        int waterBlueCount = 0;
-        int darkPooledCount = 0;
-        int dryBrightCount = 0;
-        long lumaSum = 0;
-        double edgeEnergy = 0.0;
-
-        int[] prevRowLuma = new int[w];
-        for (int y = 0; y < h; y++) {
-            int prevLuma = 0;
-            for (int x = 0; x < w; x++) {
-                int c = scaled.getPixel(x, y);
-                int r = Color.red(c);
-                int g = Color.green(c);
-                int b = Color.blue(c);
-                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * b);
-                lumaSum += luma;
-
-                if (b > r + 14 && b > 95) waterBlueCount++;
-                if (luma < 85 && (r + g) > b) darkPooledCount++;
-                if (luma > 205 && Math.abs(r - b) < 22) dryBrightCount++;
-
-                if (x > 0) edgeEnergy += Math.abs(luma - prevLuma);
-                if (y > 0) edgeEnergy += Math.abs(luma - prevRowLuma[x]);
-                prevLuma = luma;
-                prevRowLuma[x] = luma;
-            }
-        }
-        scaled.recycle();
-
-        double avgLuma = (double) lumaSum / total;
-        double waterRatio = (double) waterBlueCount / total;
-        double darkRatio = (double) darkPooledCount / total;
-        double dryRatio = (double) dryBrightCount / total;
-        double avgEdge = edgeEnergy / (total * 2.0);
-
-        if (photoUri != null && ((avgLuma < 8.0 && avgEdge < 1.5) || avgEdge < 0.8)) {
-            return new AiTriageResult(
-                    4,
-                    "Unreadable Photo",
-                    "LOW",
-                    1,
-                    false,
-                    92,
-                    slaLabelForSeverity("LOW", false),
-                    defaultRoutingForSeverity("LOW", false),
-                    "",
-                    OFFLINE_ENGINE_LABEL,
-                    false,
-                    "Photo appears blank or too dark to inspect. Please retake a well-lit photo of the restroom or water dispenser."
-            );
+        if (photoUri != null && stats != null && stats.looksBlankOrDark()) {
+            return unreadablePhotoResult("Photo appears blank or too dark to inspect. Please retake a well-lit photo of the restroom or water dispenser.");
         }
 
+        NoteFaultClassifier.Result fromNotes = NoteFaultClassifier.classify(lowerNotes);
         int faultIndex;
-        String severity;
-        int score;
-        boolean urgent;
+        String tag;
         int confidence;
-
-        if (waterRatio >= 0.14 && avgEdge >= 14.0) {
-            faultIndex = 0;
-            severity = "CRITICAL";
-            score = 5;
-            urgent = true;
-            confidence = clamp((int) Math.round(85 + waterRatio * 28), 83, 95);
-        } else if (waterRatio >= 0.08) {
-            faultIndex = 1;
-            severity = "HIGH";
-            score = 4;
-            urgent = true;
-            confidence = clamp((int) Math.round(82 + waterRatio * 35), 81, 94);
-        } else if (darkRatio >= 0.24) {
-            faultIndex = 2;
-            severity = "MEDIUM";
-            score = 3;
-            urgent = false;
-            confidence = clamp((int) Math.round(80 + darkRatio * 22), 80, 93);
-        } else if (dryRatio >= 0.42 && waterRatio < 0.05) {
-            faultIndex = 3;
-            severity = "HIGH";
-            score = 4;
-            urgent = false;
-            confidence = clamp((int) Math.round(81 + dryRatio * 18), 80, 92);
+        if (fromNotes != null) {
+            faultIndex = fromNotes.faultIndex;
+            tag = fromNotes.issueTag;
+            confidence = OFFLINE_MAX_CONFIDENCE;
+        } else if (stats != null) {
+            faultIndex = stats.guessFaultIndex();
+            tag = issueTagForIndex(faultIndex);
+            confidence = 45;
         } else {
-            faultIndex = 1;
-            severity = "MEDIUM";
-            score = 3;
-            urgent = false;
-            confidence = 84;
+            faultIndex = 4;
+            tag = issueTagForIndex(4);
+            confidence = 35;
         }
 
-        return new AiTriageResult(
-                faultIndex,
-                issueTagForIndex(faultIndex),
-                severity,
-                score,
-                urgent,
-                confidence,
-                slaLabelForSeverity(severity, urgent),
-                defaultRoutingForSeverity(severity, urgent),
-                defaultNoteForIndex(faultIndex, loc),
-                OFFLINE_ENGINE_LABEL
-        );
+        String severity = NoteFaultClassifier.severityForIndex(faultIndex);
+        int score = defaultScoreForSeverity(severity);
+        boolean urgent = "CRITICAL".equals(severity);
+        String routing = defaultRoutingForSeverity(severity, urgent)
+                + " Offline estimate: staff should confirm the fault from the photo.";
+        return new AiTriageResult(faultIndex, tag, severity, score, urgent,
+                Math.min(confidence, OFFLINE_MAX_CONFIDENCE),
+                slaLabelForSeverity(severity, urgent), routing,
+                "", OFFLINE_ENGINE_LABEL, true, "", false);
+    }
+
+    private static AiTriageResult unreadablePhotoResult(String reason) {
+        return new AiTriageResult(4, "Unreadable Photo", "LOW", 1, false, 0,
+                slaLabelForSeverity("LOW", false), defaultRoutingForSeverity("LOW", false),
+                "", OFFLINE_ENGINE_LABEL, false, reason, false);
+    }
+
+    /** Colour and edge statistics of a 64x64 thumbnail. */
+    static final class PixelStats {
+        double avgLuma;
+        double avgEdge;
+        double waterRatio;
+        double darkRatio;
+        double dryRatio;
+
+        static PixelStats of(@NonNull Bitmap source) {
+            Bitmap scaled = Bitmap.createScaledBitmap(source, 64, 64, true);
+            int w = scaled.getWidth();
+            int h = scaled.getHeight();
+            int total = w * h;
+            int waterBlue = 0;
+            int darkPooled = 0;
+            int dryBright = 0;
+            long lumaSum = 0;
+            double edgeEnergy = 0.0;
+            int[] prevRow = new int[w];
+            for (int y = 0; y < h; y++) {
+                int prev = 0;
+                for (int x = 0; x < w; x++) {
+                    int c = scaled.getPixel(x, y);
+                    int r = Color.red(c);
+                    int g = Color.green(c);
+                    int b = Color.blue(c);
+                    int luma = (int) (0.299 * r + 0.587 * g + 0.114 * b);
+                    lumaSum += luma;
+                    if (b > r + 14 && b > 95) waterBlue++;
+                    if (luma < 85 && (r + g) > b) darkPooled++;
+                    if (luma > 205 && Math.abs(r - b) < 22) dryBright++;
+                    if (x > 0) edgeEnergy += Math.abs(luma - prev);
+                    if (y > 0) edgeEnergy += Math.abs(luma - prevRow[x]);
+                    prev = luma;
+                    prevRow[x] = luma;
+                }
+            }
+            if (scaled != source) scaled.recycle();
+            PixelStats s = new PixelStats();
+            s.avgLuma = (double) lumaSum / total;
+            s.avgEdge = edgeEnergy / (total * 2.0);
+            s.waterRatio = (double) waterBlue / total;
+            s.darkRatio = (double) darkPooled / total;
+            s.dryRatio = (double) dryBright / total;
+            return s;
+        }
+
+        boolean looksBlankOrDark() {
+            return (avgLuma < 18.0 && avgEdge < 3.0) || avgEdge < 0.8;
+        }
+
+        int guessFaultIndex() {
+            if (waterRatio >= 0.14 && avgEdge >= 14.0) return 0;
+            if (waterRatio >= 0.08) return 1;
+            if (darkRatio >= 0.24) return 2;
+            if (dryRatio >= 0.42 && waterRatio < 0.05) return 3;
+            return 4;
+        }
     }
 
     @Nullable
@@ -493,6 +487,9 @@ public final class AiTriageService {
             } catch (Exception e) {
                 Log.w(TAG, "Unable to read photoUri bitmap: " + e.getMessage());
             }
+        }
+        if (photoUri != null) {
+            return null; // a photo that cannot be read is rejected, never replaced by artwork
         }
         try {
             Drawable d = ContextCompat.getDrawable(context, R.drawable.bg_before_leak_art);
@@ -514,7 +511,7 @@ public final class AiTriageService {
         return "MEDIUM";
     }
 
-    private static int defaultScoreForSeverity(String sev) {
+    static int defaultScoreForSeverity(String sev) {
         if ("CRITICAL".equals(sev)) return 5;
         if ("HIGH".equals(sev)) return 4;
         if ("LOW".equals(sev)) return 2;
@@ -546,13 +543,7 @@ public final class AiTriageService {
     }
 
     public static String issueTagForIndex(int index) {
-        switch (index) {
-            case 0: return "Toilet Overflow";
-            case 1: return "Broken Bidet Leak";
-            case 2: return "Clogged Sink";
-            case 3: return "Dry Shower / No Water";
-            default: return "Other Restroom Issue";
-        }
+        return NoteFaultClassifier.issueTagForIndex(index);
     }
 
     private static String defaultNoteForIndex(int index, String loc) {

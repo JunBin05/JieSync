@@ -1,5 +1,6 @@
 package my.edu.um.jiesync.ui;
 
+import my.edu.um.jiesync.util.BrandColors;
 import android.annotation.SuppressLint;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -220,7 +221,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
         if (ivNotifications != null) {
             ivNotifications.setOnClickListener(v -> {
-                List<Ticket> pending = DataManager.getInstance().getPendingVerificationTickets();
+                List<Ticket> pending = DataManager.getInstance().getPendingVerificationTicketsToReview();
                 if (!pending.isEmpty()) {
                     openPendingVerificationPicker();
                 } else {
@@ -328,7 +329,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
     }
 
     private void openPendingVerificationPicker() {
-        List<Ticket> pending = DataManager.getInstance().getPendingVerificationTickets();
+        List<Ticket> pending = DataManager.getInstance().getPendingVerificationTicketsToReview();
         if (pending.isEmpty()) {
             GlassBanner.show(getActivity(), "No repairs currently await verification");
             return;
@@ -662,14 +663,14 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             mapFilterBtns[i] = b;
 
             boolean sel = cat.equalsIgnoreCase(fullscreenCategory);
-            b.setBackgroundTintList(ColorStateList.valueOf(sel ? primary : glassFill));
+            b.setBackgroundTintList(ColorStateList.valueOf(sel ? BrandColors.primaryFill(requireContext()) : glassFill));
             b.setTextColor(sel ? Color.WHITE : textPrimary);
 
             b.setOnClickListener(v -> {
                 fullscreenCategory = cat;
                 for (int j = 0; j < mapFilterBtns.length; j++) {
                     boolean active = (j == idx);
-                    mapFilterBtns[j].setBackgroundTintList(ColorStateList.valueOf(active ? primary : glassFill));
+                    mapFilterBtns[j].setBackgroundTintList(ColorStateList.valueOf(active ? BrandColors.primaryFill(requireContext()) : glassFill));
                     mapFilterBtns[j].setTextColor(active ? Color.WHITE : textPrimary);
                 }
                 if (fullscreenMapReady) {
@@ -804,7 +805,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         }
 
         // Dedicated "Pending Verification (+5 XP)" Banner
-        List<Ticket> pending = dm.getPendingVerificationTickets();
+        List<Ticket> pending = dm.getPendingVerificationTicketsToReview();
         if (cardVerifyBanner != null) {
             if (pending.isEmpty()) {
                 cardVerifyBanner.setVisibility(View.GONE);
@@ -813,7 +814,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 Ticket first = pending.get(0);
                 if (tvVerifyBannerTitle != null) {
                     tvVerifyBannerTitle.setText(pending.size() + " Repair"
-                            + (pending.size() > 1 ? "s" : "") + " Need Your Verification");
+                            + (pending.size() > 1 ? "s Need" : " Needs") + " Your Verification");
                 }
                 if (tvVerifyBannerSub != null) {
                     String preview = first.getFullLocation() + " • " + first.getIssueLabel();
@@ -1231,7 +1232,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                     btnVerify.setAllCaps(false);
                     btnVerify.setTextSize(12f);
                     btnVerify.setTextColor(Color.WHITE);
-                    btnVerify.setBackgroundTintList(ColorStateList.valueOf(primary));
+                    btnVerify.setBackgroundTintList(ColorStateList.valueOf(BrandColors.primaryFill(requireContext())));
                     btnVerify.setCornerRadius(dp(12));
                     btnVerify.setInsetTop(0);
                     btnVerify.setInsetBottom(0);
@@ -1268,7 +1269,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                             btnSupport.setText("Upvote / Add Note (+3 XP)");
                             btnSupport.setTextColor(Color.WHITE);
                             btnSupport.setBackgroundTintList(ColorStateList.valueOf(
-                                    ContextCompat.getColor(requireContext(), R.color.pill_amber_text)));
+                                    BrandColors.warningFill(requireContext())));
                             btnSupport.setOnClickListener(v -> showResidentSupportSheet(t, btnSupport));
                         }
                         tInner.addView(btnSupport);
@@ -1293,7 +1294,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         btnReportHere.setTextColor(Color.WHITE);
         btnReportHere.setTextSize(14.5f);
         btnReportHere.setTypeface(null, Typeface.BOLD);
-        btnReportHere.setBackgroundTintList(ColorStateList.valueOf(emerald));
+        btnReportHere.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
         btnReportHere.setCornerRadius(dp(15));
         btnReportHere.setOnClickListener(v -> {
             dismiss.run();
@@ -1349,7 +1350,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         for (MaterialButton chip : filterChips) {
             if (chip == null) continue;
             boolean selected = (chip == activeChip);
-            chip.setBackgroundTintList(ColorStateList.valueOf(selected ? primary : glassFill));
+            chip.setBackgroundTintList(ColorStateList.valueOf(selected ? BrandColors.primaryFill(requireContext()) : glassFill));
             chip.setTextColor(selected ? onPrimary : textPrimary);
             chip.setStrokeColor(ColorStateList.valueOf(selected ? primary : glassStroke));
             chip.setStrokeWidth(selected ? 0 : 2);
@@ -1454,7 +1455,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         btnConfirm.setTextColor(Color.WHITE);
         btnConfirm.setTextSize(14f);
         btnConfirm.setTypeface(null, Typeface.BOLD);
-        btnConfirm.setBackgroundTintList(ColorStateList.valueOf(amberText));
+        btnConfirm.setBackgroundTintList(ColorStateList.valueOf(BrandColors.warningFill(requireContext())));
         btnConfirm.setCornerRadius(dp(14));
         btnConfirm.setOnClickListener(v -> {
             btnConfirm.setEnabled(false);

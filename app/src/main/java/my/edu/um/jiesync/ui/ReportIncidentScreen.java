@@ -1,5 +1,7 @@
 package my.edu.um.jiesync.ui;
 
+import my.edu.um.jiesync.util.SamplePhotos;
+import my.edu.um.jiesync.util.BrandColors;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -138,14 +140,20 @@ public class ReportIncidentScreen extends Fragment {
                 selectedBuilding = parsed.building;
                 selectedBlock = parsed.block;
                 selectedFloor = parsed.floor;
-                selectedStall = null; // Entrance QR prefills Building/Block/Floor; student picks specific Cubicle/Sink
+                // KI-05: a cubicle sticker fills the cubicle too; an entrance sticker leaves it for the student
+                selectedStall = parsed.hasStall() ? parsed.stall : null;
                 saveLastLocationPart(selectedBuilding, KEY_LAST_BLOCK_PREFIX, selectedBlock);
                 saveLastLocationPart(selectedBuilding, KEY_LAST_FLOOR_PREFIX, selectedFloor);
                 updateLocationViews(true);
-                GlassBanner.show(getActivity(), "Door QR Scanned (" + parsed.getDisplaySummary() + ") • Now pick Cubicle / Sink");
+                GlassBanner.show(getActivity(), parsed.hasStall()
+                        ? "QR Scanned (" + parsed.getDisplaySummary() + ") • Now take a photo"
+                        : "Door QR Scanned (" + parsed.getDisplaySummary() + ") • Now pick Cubicle / Sink");
             });
 
     private String lastAiConfidenceLabel = "";
+    private String lastAiEngine = "";
+    private boolean lastAiPhotoVerified = false;
+    private int lastAiConfidence = 0;
     private boolean hasValidFacilityPhoto = true;
 
     private TextView tvLocationSource;
@@ -314,7 +322,13 @@ public class ReportIncidentScreen extends Fragment {
                 UiMotion.attachSpringPress(btnSamplePhoto);
                 btnSamplePhoto.setOnClickListener(v -> {
                     replacingPrimaryPhoto = false;
-                    onPhotoAcquired(null);
+                    // KI-09: a real bundled restroom photo, triaged by Gemini like a camera photo
+                    Uri sample = SamplePhotos.next(requireContext());
+                    if (sample == null) {
+                        GlassBanner.show(getActivity(), "No sample photos bundled in this build");
+                        return;
+                    }
+                    onPhotoAcquired(sample);
                 });
             }
         }
@@ -343,11 +357,8 @@ public class ReportIncidentScreen extends Fragment {
                             btnReanalyzeAi.setVisibility(View.VISIBLE);
                             btnReanalyzeAi.setText("Re-analyze with Updated Notes");
                         }
-                        if (btnSubmit != null) {
-                            btnSubmit.setEnabled(false);
-                            btnSubmit.setAlpha(0.5f);
-                            btnSubmit.setText("Submit Incident (+10 XP)");
-                        }
+                        // KI-05: Submit stays available and re-runs the analysis with the new notes
+                        showAnalyzeAndSubmitReady();
                     }
                 }
             });
@@ -400,15 +411,26 @@ public class ReportIncidentScreen extends Fragment {
         return view;
     }
 
+    /** KI-15: keep the Duplicate Guard card (upvote count, button state) in step with live ticket data. */
+    private final DataManager.OnDataChangeListener duplicateGuardRefresher = () -> {
+        if (isAdded() && getView() != null) {
+            getView().post(() -> {
+                if (isAdded()) refreshDuplicateCubicleGuard();
+            });
+        }
+    };
+
     @Override
     public void onStart() {
         super.onStart();
         OfflineReportQueue.registerGlobalAutoSync(requireContext());
         refreshOfflineDraftBanner();
+        DataManager.getInstance().addListener(duplicateGuardRefresher);
     }
 
     @Override
     public void onStop() {
+        DataManager.getInstance().removeListener(duplicateGuardRefresher);
         super.onStop();
     }
 
@@ -426,7 +448,8 @@ public class ReportIncidentScreen extends Fragment {
             return;
         }
         if (!hasCompletedAiTriage) {
-            GlassBanner.show(getActivity(), "Tap 'Analyze Photo + Notes with Gemini AI' first");
+            // KI-05: one tap analyses the photo + notes and, if the photo is valid, submits straight away
+            runAiPhotoCaptureAndTriage(true);
             return;
         }
         if (!hasValidFacilityPhoto) {
@@ -465,6 +488,7 @@ public class ReportIncidentScreen extends Fragment {
             );
             refreshOfflineDraftBanner();
             int pending = OfflineReportQueue.getPendingCount(requireContext());
+            clearFormAfterQueue();
             GlassBanner.show(getActivity(), "No internet • Queued offline (" + pending + " pending) & will auto-sync");
             return;
         }
@@ -486,6 +510,7 @@ public class ReportIncidentScreen extends Fragment {
                 severityScore,
                 urgent,
                 realPhotoUris,
+                buildAiTicketFields(),
                 new DataManager.OnSubmitCallback() {
                     @Override
                     public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
@@ -524,10 +549,22 @@ public class ReportIncidentScreen extends Fragment {
                         );
                         refreshOfflineDraftBanner();
                         int pending = OfflineReportQueue.getPendingCount(requireContext());
+                        clearFormAfterQueue();
                         GlassBanner.show(getActivity(), "Queued offline (" + pending + " pending) • " + errorMessage);
                     }
                 }
         );
+    }
+
+    /** KI-02: tells staff which engine triaged the report and whether Gemini actually checked the photo. */
+    private java.util.Map<String, Object> buildAiTicketFields() {
+        java.util.Map<String, Object> fields = new java.util.HashMap<>();
+        if (lastAiEngine != null && !lastAiEngine.isEmpty()) {
+            fields.put("aiEngine", lastAiEngine);
+            fields.put("aiPhotoVerified", lastAiPhotoVerified);
+            fields.put("aiConfidence", lastAiConfidence);
+        }
+        return fields;
     }
 
     private String resolveSelectedIssueTag() {
@@ -631,14 +668,56 @@ public class ReportIncidentScreen extends Fragment {
         }
         if (btnReanalyzeAi != null) {
             btnReanalyzeAi.setVisibility(View.VISIBLE);
-            btnReanalyzeAi.setText("Analyze Photo + Notes with Gemini AI");
+            btnReanalyzeAi.setText("Preview AI Triage (optional)");
         }
+        showAnalyzeAndSubmitReady();
+        GlassBanner.show(getActivity(), "Photo added — add a note if you like, then tap Analyze & Submit");
+    }
+
+    /**
+     * KI-05: once a photo is attached, Submit is available straight away. Tapping it runs the Gemini
+     * triage and submits automatically when the photo is accepted, so a resident no longer needs a
+     * separate "Analyze" tap before "Submit".
+     */
+    private void showAnalyzeAndSubmitReady() {
+        if (btnSubmit == null) return;
+        boolean ready = attachedPhotoCount > 0 && !isAiAnalyzing;
+        btnSubmit.setEnabled(ready);
+        btnSubmit.setAlpha(ready ? 1f : 0.5f);
+        btnSubmit.setText("Analyze & Submit (+10 XP)");
+    }
+
+    /**
+     * KI-16: after a report is queued offline, clear the photo, notes and AI result (as an online
+     * submit does) so the same report is not submitted twice. The location stays, because residents
+     * often report a second fault in the same restroom.
+     */
+    private void clearFormAfterQueue() {
+        capturedPhotoUris.clear();
+        attachedPhotoCount = 0;
+        replacingPrimaryPhoto = false;
+        aiDetectedIssueTag = "";
+        lastAiConfidenceLabel = "";
+        lastAiEngine = "";
+        lastAiPhotoVerified = false;
+        lastAiConfidence = 0;
+        hasVoiceAttached = false;
+        if (btnVoiceNote != null) btnVoiceNote.setText("Voice Note");
+        if (etIncidentNotes != null) {
+            isProgrammaticNoteUpdate = true;
+            etIncidentNotes.setText("");
+            isProgrammaticNoteUpdate = false;
+        }
+        // Same as after an online submit: building, block and floor stay, the cubicle must be picked again
+        selectedStall = null;
+        updateLocationViews(false);
+        showCapturedPhotoUi();
+        if (btnReanalyzeAi != null) btnReanalyzeAi.setVisibility(View.GONE);
         if (btnSubmit != null) {
             btnSubmit.setEnabled(false);
             btnSubmit.setAlpha(0.5f);
             btnSubmit.setText("Submit Incident (+10 XP)");
         }
-        GlassBanner.show(getActivity(), "Photo added — describe the issue, then tap Analyze with Gemini AI");
     }
 
     private void handleVoiceResult(ActivityResult result) {
@@ -785,6 +864,9 @@ public class ReportIncidentScreen extends Fragment {
         }
 
         lastAiConfidenceLabel = result.engineLabel + " • " + result.confidencePercent + "% confidence";
+        lastAiEngine = result.engineLabel;
+        lastAiPhotoVerified = result.photoVerified;
+        lastAiConfidence = result.confidencePercent;
         selectedFaultIndex = Math.max(0, Math.min(FAULT_OTHER_INDEX, result.faultIndex));
         aiDetectedIssueTag = (result.issueTag != null && !result.issueTag.trim().isEmpty())
                 ? result.issueTag.trim()
@@ -795,6 +877,12 @@ public class ReportIncidentScreen extends Fragment {
 
         if (tvAiDetectedIssue != null) {
             tvAiDetectedIssue.setText(aiDetectedIssueTag);
+        }
+        // KI-02: only a Gemini result has looked at the photo; the offline estimate must not claim to be verified
+        View root = getView();
+        TextView tvSeverityHeading = root != null ? root.findViewById(R.id.tv_ai_severity_heading) : null;
+        if (tvSeverityHeading != null) {
+            tvSeverityHeading.setText(result.photoVerified ? "AI-Verified Severity" : "Estimated Severity (staff will confirm)");
         }
 
         bindSeverityCard(result.severity, result.severityScore, result.slaText, result.routingNote);
@@ -982,7 +1070,7 @@ public class ReportIncidentScreen extends Fragment {
             MaterialButton chip = categoryChips[i];
             if (chip == null) continue;
             boolean selected = (i == selectedIndex);
-            chip.setBackgroundTintList(ColorStateList.valueOf(selected ? primary : glassFill));
+            chip.setBackgroundTintList(ColorStateList.valueOf(selected ? BrandColors.primaryFill(requireContext()) : glassFill));
             chip.setTextColor(selected ? onPrimary : textPrimary);
             chip.setStrokeColor(ColorStateList.valueOf(selected ? primary : glassStroke));
             chip.setStrokeWidth(selected ? 0 : 2);
@@ -1281,7 +1369,7 @@ public class ReportIncidentScreen extends Fragment {
         btnConfirm.setTextColor(Color.WHITE);
         btnConfirm.setTextSize(14f);
         btnConfirm.setTypeface(null, Typeface.BOLD);
-        btnConfirm.setBackgroundTintList(ColorStateList.valueOf(amberText));
+        btnConfirm.setBackgroundTintList(ColorStateList.valueOf(BrandColors.warningFill(requireContext())));
         btnConfirm.setCornerRadius(dp(14));
         btnConfirm.setOnClickListener(v -> {
             btnConfirm.setEnabled(false);
@@ -1300,6 +1388,13 @@ public class ReportIncidentScreen extends Fragment {
                                 btnUpvoteDuplicate.setEnabled(false);
                                 btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
                                 btnUpvoteDuplicate.setAlpha(0.85f);
+                            }
+                            // KI-15: show the new count straight away; the live listener confirms it
+                            if (tvDuplicateTicketInfo != null) {
+                                int upvotes = openTicket.getUpvoteCount() + 1;
+                                tvDuplicateTicketInfo.setText(openTicket.getDisplayCode() + " • " + openTicket.getIssueLabel()
+                                        + "\n" + upvotes + " upvote" + (upvotes == 1 ? "" : "s")
+                                        + (upvotes >= 3 ? " • Escalated to Urgent" : " • ≥3 upvotes escalates to Urgent"));
                             }
                             GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
                         }
