@@ -37,11 +37,11 @@ UM JieSync turns a 10-minute complaint into a **few-second report**:
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="docs/qa/screenshots/report/03_resident_home.jpg" width="15%" alt="Resident home with live heatmap">
+  <img src="docs/qa/screenshots/report/R09_home_after_submit.jpg" width="15%" alt="Resident home with live heatmap">
   <img src="docs/qa/screenshots/report/08b_ai_result_card.jpg" width="15%" alt="AI triage result card">
-  <img src="docs/qa/screenshots/report/26_staff_ops_queue.jpg" width="15%" alt="Staff priority dispatch queue">
-  <img src="docs/qa/screenshots/report/48_verify_fix_own.jpg" width="15%" alt="Before and after repair verification">
-  <img src="docs/qa/screenshots/report/58_leaderboard_individual.jpg" width="15%" alt="Campus leaderboard">
+  <img src="docs/qa/screenshots/report/R24_staff_queue_reopened_unassigned.jpg" width="15%" alt="Staff priority dispatch queue">
+  <img src="docs/qa/screenshots/report/R17_verify_screen_photos.jpg" width="15%" alt="Before and after repair verification">
+  <img src="docs/qa/screenshots/report/R32_leaderboard_after_ledger.jpg" width="15%" alt="Campus leaderboard">
   <img src="docs/qa/screenshots/report/42_admin_console.jpg" width="15%" alt="Admin console with SDG 6 analytics">
 </p>
 <p align="center"><sub>Resident home · AI triage · Priority dispatch · Fix verification · Leaderboard · Admin console</sub></p>
@@ -53,10 +53,10 @@ UM JieSync turns a 10-minute complaint into a **few-second report**:
 | Module | What it does |
 |---|---|
 | 🔐 **Auth and Profiles** | UM email sign-in with role-based routing (Resident, Maintenance Staff, Admin); XP, badges and personal water-saved statistics; live **My Active Reports** tracker |
-| 📍 **Location-Aware Reporting** | Building, block, floor and cubicle pickers, or a **Door QR** scan; up to 3 photos; **voice notes** by speech-to-text; **Duplicate Guard** turns a repeat report into an upvote (+3 XP), and 3 upvotes escalate the ticket automatically; **offline drafts** sync automatically when the connection returns |
-| 🤖 **AI Triage** | **Gemini 2.5 Flash** classifies the fault (overflow, bidet leak, clogged sink, dry shower and more) and returns a severity with a confidence score; non-restroom photos are rejected; urgent leaks are sent to the top of the dispatch queue |
-| 🛠️ **Dispatch and Lifecycle** | Priority Dispatch (P1 to P4 by severity and SLA), **Assigned to Me** filter, Accept, Start Repair, Upload Proof with contractor note, Release and Dismiss Invalid; a ticket accepted by one staff member is locked for the others; **push notifications** to the reporter; Door QR sticker generator |
-| ✅ **Verification and Impact** | The reporter confirms the fix in one tap, or two other residents confirm it; **Still Broken** reopens the ticket as urgent; calculates litres of water saved; campus **restroom health heatmap**; individual and hostel leaderboards; **Admin Console** with SDG 6 analytics and staff management |
+| 📍 **Location-Aware Reporting** | Building, block, floor and cubicle pickers (block and floor are remembered per building), or a **Door QR** scan of an entrance or cubicle sticker; up to 3 photos; **voice notes** by speech-to-text; one **Analyze & Submit** button; **Duplicate Guard** turns a repeat report into an upvote (+3 XP), and 3 upvotes escalate the ticket automatically; **offline drafts** sync automatically when the connection returns |
+| 🤖 **AI Triage** | **Gemini 2.5 Flash** classifies the fault (overflow, bidet leak, clogged sink, dry shower and more) and returns a severity with a confidence score; non-restroom photos are rejected; urgent leaks are sent to the top of the dispatch queue. Without Gemini, an on-device estimate is used and labelled "photo not verified" for staff to confirm |
+| 🛠️ **Dispatch and Lifecycle** | Priority Dispatch (P1 to P4 by severity and SLA), **Assigned to Me** filter, Accept, Start Repair, Upload Proof with contractor note, Release and Dismiss Invalid; a ticket accepted by one staff member is locked for the others; **push notifications** to the reporter, plus a 15-minute background check while the app is closed; Door QR sticker generator |
+| ✅ **Verification and Impact** | The reporter confirms the fix in one tap, or two other residents confirm it; **Still Broken** reopens the ticket as urgent and returns it to the shared queue; calculates litres of water saved; XP and water-saved totals are recorded in a tamper-proof ledger; campus **restroom health heatmap**; individual and hostel leaderboards; **Admin Console** with SDG 6 analytics and staff management |
 
 ### Ticket lifecycle
 
@@ -81,6 +81,8 @@ Water Saved (L) = Leak Flow Rate (L/min) × 60 × Hours Saved by Rapid Dispatch
 
 The flow rate depends on the fault type: an overflow is 2.0 L/min, a bidet leak 1.2 L/min, a running tap or flush 1.0 L/min, and a clogged sink 0.3 L/min. Dry or no-water faults count as **0 L**, because no water is lost.
 
+Hours saved are measured against a 24-hour manual-repair baseline: `24 − actual repair hours`, at least 0.25 h. An overflow fixed 30 minutes after it was reported therefore saves 2.0 × 60 × 23.5 = 2,820 L. The security rules cap one ticket at 2,880 L (2 L/min for 24 hours).
+
 ---
 
 ## 🧱 Tech Stack
@@ -90,9 +92,9 @@ The flow rate depends on the fault type: an overflow is 2.0 L/min, a bidet leak 
 | **Mobile app** | Native Android: **Java 11 + XML layouts**, AndroidX, Material Components 1.14 |
 | **Build** | Gradle with AGP 9.4, version catalog (`libs.versions.toml`); compileSdk 35, targetSdk 34, minSdk 24 (Android 7.0+) |
 | **Authentication** | Firebase Authentication (email and password, restricted to UM domains) |
-| **Database** | Cloud Firestore with real-time listeners and role-aware **security rules** (`firestore.rules`) |
-| **File storage** | Firebase Cloud Storage for report and repair-proof photos, with a compressed Firestore fallback |
-| **Push notifications** | Firebase Cloud Messaging, plus an in-app ticket status watcher |
+| **Database** | Cloud Firestore with real-time listeners and role-aware **security rules** (`firestore.rules`), including an append-only XP ledger (`xpEvents`) |
+| **File storage** | Firebase Cloud Storage for report and repair-proof photos, with a compressed Firestore fallback (`ticketPhotos`, one document per photo) |
+| **Push notifications** | Firebase Cloud Messaging, plus an in-app ticket status watcher and a 15-minute background check (`JobScheduler`) |
 | **AI** | Google **Gemini 2.5 Flash** (multimodal vision), called through a secure Cloud Function proxy, with an on-device fallback when offline |
 | **Serverless** | Cloud Functions for Firebase (Node.js 22, `asia-southeast1`): AI triage proxy, status-change notifications, and a scheduled job that closes tickets left unverified for 48 hours |
 | **Maps** | Leaflet.js with OpenStreetMap tiles, in a WebView; 24 geo-verified UM zones |
@@ -118,7 +120,7 @@ flowchart LR
 
     subgraph Firebase["🔥 Firebase"]
         AUTH["Authentication"]
-        FS[("Cloud Firestore<br/>users · tickets")]
+        FS[("Cloud Firestore<br/>users · tickets · xpEvents · ticketPhotos")]
         ST[("Cloud Storage<br/>photos")]
         FCM["Cloud Messaging"]
         CF["Cloud Functions<br/>asia-southeast1"]
@@ -154,7 +156,7 @@ git clone https://github.com/JunBin05/JieSync.git
 cd JieSync
 ```
 1. Open the folder in Android Studio and let Gradle sync.
-2. *(Optional, for on-device Gemini)* Add your key to `local.properties`:
+2. *(Optional, for on-device Gemini)* Add your key to `local.properties`. Create it in [Google AI Studio](https://aistudio.google.com/apikey); a valid key starts with `AIza`:
    ```properties
    GEMINI_API_KEY=your_key_here
    ```
@@ -166,7 +168,7 @@ cd JieSync
 ```bash
 npm install -g firebase-tools
 firebase login
-firebase deploy --only firestore:rules,storage
+firebase deploy --only firestore:rules,storage   # deploy together with the matching app build
 
 # Cloud Functions need the Blaze plan
 cd functions && npm install
@@ -177,8 +179,12 @@ firebase deploy --only functions
 ### Test locally with the Firebase Emulator *(no production data touched)*
 ```bash
 npx firebase-tools emulators:start --only auth,firestore
+node scripts/seed-emulator.mjs --reset      # QA accounts (password Test1234!) and demo data; emulator only
+node scripts/rules-probe.mjs                # optional: 30 allow/deny checks of the security rules
 ./gradlew installDebug -PuseEmulator=true   # QA build pointing at 10.0.2.2
 ```
+
+Debug builds include five sample fault photos (**Sample Photo** button on the Report screen). They are AI-generated pictures for demos, not photos of UM facilities.
 
 ---
 
@@ -186,9 +192,12 @@ npx firebase-tools emulators:start --only auth,firestore
 
 | Check | Result |
 |---|---|
-| Unit tests (`./gradlew testDebugUnitTest`) | ✅ 31 / 31 passing: lifecycle, sorting, campus directory, water formula |
-| 100-user load test (`loadtest/nfr1-load-test.mjs`) | ✅ Dashboard p95 **0.87 s**, submit p95 **0.35 s**, with photos in Cloud Storage |
-| End-to-end manual run | 54 test cases, 75 screenshots: see [`docs/qa/`](docs/qa/) |
+| Unit tests (`./gradlew testDebugUnitTest`) | ✅ 46 / 46 passing: lifecycle, sorting, campus directory, water formula, fault-note classifier, XP ledger, Door QR format |
+| 100-user load test (`loadtest/nfr1-load-test.mjs`) | ✅ Without Cloud Storage: dashboard p95 **1.56 s**, submit p95 **0.79 s**. With Cloud Storage: dashboard p95 **0.87 s**, submit p95 **0.35 s** |
+| Security-rules probe (`scripts/rules-probe.mjs`) | ✅ 30 / 30 allow/deny cases as expected |
+| End-to-end manual run | 54 test cases, 46 passing; 117 screenshots: see [`docs/qa/`](docs/qa/) |
+
+Open items from QA v1.1: AI photo checks (TC-21, TC-23) need a valid Gemini key or the deployed Cloud Function; the 3-tap report target is met only with a cubicle QR sticker.
 
 Full QA report: [`docs/qa/UM-JieSync-QA-Test-Report.pdf`](docs/qa/UM-JieSync-QA-Test-Report.pdf)
 
@@ -200,14 +209,16 @@ Full QA report: [`docs/qa/UM-JieSync-QA-Test-Report.pdf`](docs/qa/UM-JieSync-QA-
 JieSync/
 ├── app/src/main/java/my/edu/um/jiesync/
 │   ├── ai/              # AiTriageService: Gemini vision and fallback chain
-│   ├── data/            # DataManager, Ticket model, repositories, sorter
+│   ├── data/            # DataManager, Ticket model, repositories, sorter, XP ledger, photo store
 │   ├── model/           # UserProfile, CampusDirectory, WaterSavingsCalculator
-│   ├── notifications/   # FCM service, push tokens, status watcher
+│   ├── notifications/   # FCM service, push tokens, status watcher, background status check
 │   ├── ui/              # Report, Heatmap, Operations, Verify, Profile screens
 │   └── util/            # Door QR codec, offline queue, image compressor
 ├── app/src/main/assets/um_map.html   # Leaflet campus heatmap
+├── app/src/debug/assets/sample_faults/   # Sample fault photos (debug builds only)
 ├── functions/           # Cloud Functions: AI proxy, push, 48 h auto-resolve
 ├── loadtest/            # NFR 1: 100-concurrent-user load test
+├── scripts/             # Emulator seeder and security-rules probe
 ├── docs/                # Requirements, role distribution, QA report
 ├── firestore.rules      # Role-based security rules
 └── storage.rules

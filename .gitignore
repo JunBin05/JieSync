@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Firebase emulator logs (created by "firebase emulators:start")
+*-debug.log

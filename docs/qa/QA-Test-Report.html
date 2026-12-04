@@ -59,7 +59,7 @@
   <table>
     <tr><td>Course</td><td>WIA2007 Mobile Application Development</td></tr>
     <tr><td>Application</td><td>UM JieSync (native Android, Java + XML, Firebase)</td></tr>
-    <tr><td>Build under test</td><td>v1.0 run: <code>main</code>, commit <code>b39298e</code><br>v1.1 retest: commit <code>29dacbe</code> plus the fixes listed in Section 7 (not yet committed)</td></tr>
+    <tr><td>Build under test</td><td>v1.0 run: <code>main</code>, commit <code>b39298e</code><br>v1.1 retest: commit <code>9bd3de0</code> (the fixes listed in Section 7), merged with the latest <code>origin/main</code></td></tr>
     <tr><td>Report date</td><td>4 December 2026</td></tr>
     <tr><td>Prepared by</td><td>QA Analyst (Member 6): ______________________</td></tr>
     <tr><td>Report status</td><td>Version 1.1: all 18 known issues worked on and retested; 51 of 54 cases executed; 46 passed</td></tr>
@@ -89,7 +89,7 @@ Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 
   <thead><tr><th style="width:10%">Version</th><th style="width:16%">Date</th><th>Change</th></tr></thead>
   <tbody>
     <tr><td>1.0</td><td>4 Dec 2026</td><td>First full run on <code>b39298e</code>: 43 of 54 cases passed, 18 known issues (KI-01 to KI-18) and four observations raised.</td></tr>
-    <tr><td>1.1</td><td>4 Dec 2026</td><td>Fixes for KI-01 to KI-18 and the four observations. Retested with 46 unit tests, a 30-case security-rules probe, a new 100-user load test and a device run (screenshots R01 to R39). 46 of 54 cases now pass. Realistic sample fault photos added.</td></tr>
+    <tr><td>1.1</td><td>4 Dec 2026</td><td>Fixes for KI-01 to KI-18 and the four observations. Retested with 46 unit tests, a 30-case security-rules probe, a new 100-user load test and a device run (screenshots R01 to R39). 46 of 54 cases now pass. Realistic sample fault photos added. Fixes committed as <code>9bd3de0</code>.</td></tr>
   </tbody>
 </table>
 
@@ -141,7 +141,7 @@ Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 
 <table>
   <thead><tr><th style="width:24%">Level</th><th>What was done</th><th style="width:18%">Status (v1.1)</th></tr></thead>
   <tbody>
-    <tr><td>Build verification</td><td><code>gradlew testDebugUnitTest assembleDebug -PuseEmulator=true</code> on the working tree with all fixes</td><td><span class="badge pass">Done: Pass</span></td></tr>
+    <tr><td>Build verification</td><td><code>gradlew clean testDebugUnitTest assembleDebug -PuseEmulator=true</code> on <code>main</code> with all fixes (commit <code>9bd3de0</code>)</td><td><span class="badge pass">Done: Pass</span></td></tr>
     <tr><td>Automated unit tests</td><td>JUnit suite: ticket lifecycle, sorting, campus directory, water-savings formula, plus new tests for the fault-note classifier, the XP ledger and the door QR format (Appendix A)</td><td><span class="badge pass">Done: 46/46</span></td></tr>
     <tr><td>Static code review</td><td>Each checklist feature traced to its implementation; Firestore security rules reviewed</td><td><span class="badge pass">Done</span></td></tr>
     <tr><td>Security-rules probe</td><td><code>scripts/rules-probe.mjs</code>: 30 real client writes with real user tokens, each expected to be allowed or denied (<code>docs/qa/evidence/rules-probe.txt</code>)</td><td><span class="badge pass">Done: 30/30</span></td></tr>
@@ -156,7 +156,7 @@ Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 
     <tr><th style="width:28%">Development machine</th><td>Windows 10 (build 19044), Android Studio with bundled JBR 21, Node.js 24.15</td></tr>
     <tr><th>App configuration</th><td>compileSdk 35, targetSdk 34, minSdk 24 (Android 7.0+)</td></tr>
     <tr><th>Test device</th><td>Android Emulator: Pixel 9 (1080 x 2424, 420 dpi, API 37), software GPU (SwiftShader)</td></tr>
-    <tr><th>Backend for E2E</th><td>Firebase Local Emulator Suite (Auth on port 9099, Firestore on port 8080) enforcing the project's <code>firestore.rules</code> from the working tree. The production project <code>um-jiesync</code> was not modified.</td></tr>
+    <tr><th>Backend for E2E</th><td>Firebase Local Emulator Suite (Auth on port 9099, Firestore on port 8080) enforcing the project's <code>firestore.rules</code> from the v1.1 code. The production project <code>um-jiesync</code> was not modified.</td></tr>
     <tr><th>QA build switch</th><td>The app was built with <code>gradlew assembleDebug -PuseEmulator=true</code>. This opt-in flag points Auth and Firestore at the local emulators (host address <code>10.0.2.2</code>) and allows plain-HTTP traffic for that build only. Normal builds are unchanged.</td></tr>
     <tr><th>Test data</th><td>v1.1: accounts and demo data created by <code>scripts/seed-emulator.mjs</code> (Appendix C), which replaces the in-app demo seeder. Cloud Storage was not emulated, so photos used the app's Firestore fallback (<code>ticketPhotos</code> documents).</td></tr>
     <tr><th>Automation</th><td>Steps were driven through <code>adb</code> (taps, text input, <code>uiautomator</code> UI dumps, screen captures). Results were cross-checked by reading the Firestore documents directly.</td></tr>
@@ -434,7 +434,7 @@ Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 
   <li><span class="badge risk">Reduced</span> The impact is reduced, but part of the issue remains, for the reason given.</li>
   <li><span class="badge fail">Open</span> Not fixed; it needs action outside the app code.</li>
 </ul>
-<p>All fixes are in the working tree on top of commit <code>29dacbe</code> and have not been committed yet.</p>
+<p>All fixes are committed on <code>main</code> as <code>9bd3de0</code> and merged with the latest <code>origin/main</code>. They are not yet pushed to GitHub or merged into the team branch.</p>
 
 <h3>7.1 Known issues</h3>
 <table>
@@ -496,7 +496,7 @@ Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 
 <ol>
   <li><b>Deploy the new security rules together with the new build.</b> The new app writes to <code>xpEvents</code> and <code>ticketPhotos</code>, which the live rules do not allow yet, and the new rules refuse the old app's direct XP writes. Run <code>firebase deploy --only firestore:rules</code> and install the new build at the same time. This was not done during testing because it changes the live project.</li>
   <li><b>Fix the AI configuration (KI-01).</b> Create a key in Google AI Studio (it starts with "AIza"), put it in <code>local.properties</code> as <code>GEMINI_API_KEY=...</code>, rebuild, and re-run TC-21, TC-23 and TC-46. For a release build, deploying the <code>triageRestroomPhoto</code> Cloud Function is better, because a key built into the APK can be extracted.</li>
-  <li><b>Commit the fixes.</b> All v1.1 changes are uncommitted in the working tree.</li>
+  <li><b>Share the fixes.</b> Push <code>main</code> and merge it into the team branch (as with pull request #6), so that every teammate builds the fixed code.</li>
   <li><b>For instant push (KI-04):</b> deploy the notification Cloud Function (Blaze plan). The 15-minute background check can stay as a backup.</li>
   <li><b>For the 3-tap target (KI-05):</b> print cubicle stickers for the demo restroom, or restate the requirement as in Section 6.1.</li>
   <li><b>On a real phone:</b> run TC-11 and TC-12 with printed entrance and cubicle stickers, and re-measure TC-45 and TC-46.</li>
@@ -506,7 +506,7 @@ Appendix E: Screenshot Evidence (S01 to S67 from v1.0, R01 to R39 from the v1.1 
 
 <!-- ============ APPENDICES ============ -->
 <h2 class="pb">Appendix A: Automated Unit Test Results</h2>
-<p>Command: <code>gradlew testDebugUnitTest</code>, run on 4 December 2026 on the v1.1 working tree. Result: BUILD SUCCESSFUL, 46 tests, 0 failures.</p>
+<p>Command: <code>gradlew testDebugUnitTest</code>, run on 4 December 2026 on <code>main</code> with the v1.1 fixes (commit <code>9bd3de0</code>), after a clean build. Result: BUILD SUCCESSFUL, 46 tests, 0 failures.</p>
 <table>
   <thead><tr><th>Test class</th><th>What it covers</th><th class="num">Tests</th><th class="num">Failures</th></tr></thead>
   <tbody>
