@@ -9,6 +9,8 @@ if (localPropertiesFile.exists()) {
     localProperties.load(new FileInputStream(localPropertiesFile))
 }
 def geminiApiKey = localProperties.getProperty('GEMINI_API_KEY', '')
+// QA only: build with -PuseEmulator=true to point Auth + Firestore at the local Firebase Emulator Suite.
+def useFirebaseEmulator = project.hasProperty('useEmulator') && project.property('useEmulator') == 'true'
 
 android {
     namespace 'my.edu.um.jiesync'
@@ -23,6 +25,8 @@ android {
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "GEMINI_API_KEY", "\"${geminiApiKey}\""
+        buildConfigField "boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator ? "true" : "false"
+        manifestPlaceholders = [usesCleartextTraffic: useFirebaseEmulator ? "true" : "false"]
     }
 
     buildTypes {
