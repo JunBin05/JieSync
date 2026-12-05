@@ -2,6 +2,7 @@ package my.edu.um.jiesync.ui;
 
 import my.edu.um.jiesync.util.SamplePhotos;
 import my.edu.um.jiesync.util.BrandColors;
+import my.edu.um.jiesync.util.CameraAccess;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -112,6 +113,19 @@ public class ReportIncidentScreen extends Fragment {
                     GlassBanner.show(getActivity(), "Camera capture cancelled");
                 }
                 pendingCameraUri = null;
+            });
+
+    private final ActivityResultLauncher<String> cameraPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (!isAdded()) return;
+                if (Boolean.TRUE.equals(granted)) {
+                    startCameraCapture();
+                } else if (CameraAccess.isBlockedAfterRefusal(this)) {
+                    GlassBanner.show(getActivity(), "Camera is off for JieSync • Allow Camera in Settings, or tap Gallery");
+                    CameraAccess.openAppSettings(requireContext());
+                } else {
+                    GlassBanner.show(getActivity(), "Camera access is needed to take a photo • Or tap Gallery");
+                }
             });
 
     private final ActivityResultLauncher<String> pickGalleryLauncher =
@@ -628,6 +642,16 @@ public class ReportIncidentScreen extends Fragment {
 
     private void launchCameraCapture() {
         if (!isAdded()) return;
+        if (!CameraAccess.isGranted(requireContext())) {
+            // startCameraCapture() runs from the permission callback once the user allows it.
+            cameraPermissionLauncher.launch(CameraAccess.PERMISSION);
+            return;
+        }
+        startCameraCapture();
+    }
+
+    private void startCameraCapture() {
+        if (!isAdded()) return;
         try {
             File dir = new File(requireContext().getCacheDir(), "incident_photos");
             if (!dir.exists()) {
@@ -641,8 +665,9 @@ public class ReportIncidentScreen extends Fragment {
                     photoFile);
             takePictureLauncher.launch(pendingCameraUri);
         } catch (Exception e) {
-            GlassBanner.show(getActivity(), "Camera unavailable • Using sample photo");
-            onPhotoAcquired(null);
+            // Never attach a placeholder here: a report must carry a real photo for the AI check.
+            pendingCameraUri = null;
+            GlassBanner.show(getActivity(), "Can't open the camera • Tap Gallery to add a photo");
         }
     }
 

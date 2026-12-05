@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.transition.TransitionManager;
@@ -28,6 +29,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -591,12 +593,19 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         tvMapHdr.setTextSize(14f);
         tvMapHdr.setTypeface(null, Typeface.BOLD);
         tvMapHdr.setPadding(dp(14), dp(8), dp(14), dp(8));
+        tvMapHdr.setSingleLine(true);
+        tvMapHdr.setEllipsize(TextUtils.TruncateAt.END);
         titlePill.addView(tvMapHdr);
-        headerBar.addView(titlePill);
-
-        View spacer = new View(requireContext());
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        headerBar.addView(spacer);
+        // The title takes only the space Recenter and Close leave, so a large font or display
+        // size shortens the title instead of pushing Close off the screen.
+        FrameLayout titleSlot = new FrameLayout(requireContext());
+        LinearLayout.LayoutParams titleSlotLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleSlotLp.setMarginEnd(dp(8));
+        titleSlot.setLayoutParams(titleSlotLp);
+        titlePill.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
+        titleSlot.addView(titlePill);
+        headerBar.addView(titleSlot);
 
         MaterialButton btnRecenter = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
         btnRecenter.setText("Recenter");
@@ -608,6 +617,10 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         btnRecenter.setCornerRadius(dp(16));
         btnRecenter.setInsetTop(0);
         btnRecenter.setInsetBottom(0);
+        btnRecenter.setSingleLine(true);
+        btnRecenter.setMinWidth(0);
+        btnRecenter.setMinimumWidth(0);
+        btnRecenter.setPadding(dp(14), 0, dp(14), 0);
         LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         recLp.setMarginEnd(dp(8));
         btnRecenter.setLayoutParams(recLp);
@@ -624,19 +637,30 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         btnClose.setCornerRadius(dp(16));
         btnClose.setInsetTop(0);
         btnClose.setInsetBottom(0);
+        btnClose.setSingleLine(true);
+        btnClose.setMinWidth(0);
+        btnClose.setMinimumWidth(0);
+        btnClose.setPadding(dp(14), 0, dp(14), 0);
         btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         btnClose.setOnClickListener(v -> dismiss.run());
         headerBar.addView(btnClose);
 
         topControls.addView(headerBar);
 
-        // Live Zone Filter Chips inside Full-Screen Map
+        // Live Zone Filter Chips inside Full-Screen Map. Five chips do not fit on narrow screens or
+        // with a large font size, so the row scrolls sideways, like the chips on the main map card.
+        HorizontalScrollView chipScroll = new HorizontalScrollView(requireContext());
+        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        csLp.topMargin = dp(10);
+        chipScroll.setLayoutParams(csLp);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setClipToPadding(false);
+
         LinearLayout chipRow = new LinearLayout(requireContext());
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        crLp.topMargin = dp(10);
-        chipRow.setLayoutParams(crLp);
+        chipRow.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String[][] scopes = {{"All", "ALL"}, {"Issues", "ISSUES"}, {"Academic", "ACADEMIC"}, {"Hostels", "HOSTEL"}, {"Water", "WATER"}};
         MaterialButton[] mapFilterBtns = new MaterialButton[scopes.length];
@@ -655,6 +679,10 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             b.setTypeface(null, Typeface.BOLD);
             b.setInsetTop(0);
             b.setInsetBottom(0);
+            b.setSingleLine(true);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setPadding(dp(14), 0, dp(14), 0);
             b.setCornerRadius(dp(15));
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
@@ -679,7 +707,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             });
             chipRow.addView(b);
         }
-        topControls.addView(chipRow);
+        chipScroll.addView(chipRow);
+        topControls.addView(chipScroll);
         overlay.addView(topControls);
 
         // Bottom Legend Pill

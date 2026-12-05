@@ -2,6 +2,7 @@ package my.edu.um.jiesync.ui;
 
 import my.edu.um.jiesync.data.PhotoStore;
 import my.edu.um.jiesync.util.BrandColors;
+import my.edu.um.jiesync.util.CameraAccess;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -148,6 +149,7 @@ public class OperationsQueueScreen extends Fragment
     @Nullable private String pendingContractorNote;
     @Nullable private Uri cameraPhotoUri;
     private ActivityResultLauncher<Uri> takePhotoLauncher;
+    private ActivityResultLauncher<String> cameraPermissionLauncher;
     private ActivityResultLauncher<PickVisualMediaRequest> pickPhotoLauncher;
     private final ExecutorService imageExecutor = Executors.newSingleThreadExecutor();
 
@@ -236,6 +238,22 @@ public class OperationsQueueScreen extends Fragment
                 uploadProofPhoto(cameraPhotoUri);
             } else {
                 clearPendingProof();
+            }
+        });
+        cameraPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            if (!isAdded()) return;
+            String ticketId = proofTicketId;
+            if (Boolean.TRUE.equals(granted) && ticketId != null) {
+                startProofCamera(ticketId);
+                return;
+            }
+            clearPendingProof();
+            if (Boolean.TRUE.equals(granted)) return;
+            if (CameraAccess.isBlockedAfterRefusal(this)) {
+                toast("Camera is off for JieSync. Allow Camera in Settings, or choose a photo from the gallery.");
+                CameraAccess.openAppSettings(requireContext());
+            } else {
+                toast("Camera access is needed to take a proof photo. You can also choose one from the gallery.");
             }
         });
         pickPhotoLauncher = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
@@ -1605,6 +1623,15 @@ public class OperationsQueueScreen extends Fragment
     }
 
     private void launchCamera(String ticketId) {
+        if (!CameraAccess.isGranted(requireContext())) {
+            // proofTicketId is already set; the permission callback starts the camera for it.
+            cameraPermissionLauncher.launch(CameraAccess.PERMISSION);
+            return;
+        }
+        startProofCamera(ticketId);
+    }
+
+    private void startProofCamera(String ticketId) {
         try {
             Context ctx = requireContext();
             File folder = new File(ctx.getCacheDir(), "proof_photos");
@@ -1614,7 +1641,7 @@ public class OperationsQueueScreen extends Fragment
             File photoFile = new File(folder, "proof_" + ticketId + ".jpg");
             cameraPhotoUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", photoFile);
             takePhotoLauncher.launch(cameraPhotoUri);
-        } catch (IOException | IllegalArgumentException | ActivityNotFoundException e) {
+        } catch (IOException | IllegalArgumentException | ActivityNotFoundException | SecurityException e) {
             clearPendingProof();
             toast("Can't open camera: " + messageOf(e));
         }
