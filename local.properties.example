@@ -1,0 +1,19 @@
+# Example of local.properties (copy the lines you need into your own local.properties).
+# local.properties is git-ignored: it holds YOUR paths and keys. Never commit it.
+
+# Android SDK location. Android Studio writes this line for you; you normally don't touch it.
+# Windows example (note the escaped \: and \\):
+sdk.dir=C\:\\Users\\YOUR_NAME\\AppData\\Local\\Android\\Sdk
+
+# Optional: Gemini AI photo check. Get your own free key at https://aistudio.google.com/apikey
+# Without it the app uses the on-device estimate ("photo not verified").
+GEMINI_API_KEY=your_own_key_here
+
+# Optional: web host printed on Door QR stickers. Leave it out to use the team's jiesync-yz.web.app.
+# DOOR_LINK_HOST=jiesync-yz.web.app
+
+# Optional, release builds only (the person who owns the release keystore). Not needed for USB installs.
+# RELEASE_STORE_FILE=C:/path/outside/the/repo/jiesync-release.jks
+# RELEASE_STORE_PASSWORD=...
+# RELEASE_KEY_ALIAS=jiesync
+# RELEASE_KEY_PASSWORD=...

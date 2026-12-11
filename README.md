@@ -169,7 +169,7 @@ cd JieSync
 git config core.hooksPath .githooks   # recommended: blocks committing keys by accident
 ```
 1. Open the folder in Android Studio and let Gradle sync.
-2. *(Optional, for Gemini photo checks)* Add your own key to `local.properties`. Create it in [Google AI Studio](https://aistudio.google.com/apikey); a valid key starts with `AIza`. Without a key the app uses the on-device estimate.
+2. *(Optional, for Gemini photo checks)* Add your own key to `local.properties`. Create it in [Google AI Studio](https://aistudio.google.com/apikey); a valid key starts with `AIza`. Without a key the app uses the on-device estimate. All supported settings are listed in [`local.properties.example`](local.properties.example).
    ```properties
    GEMINI_API_KEY=your_key_here
    ```
