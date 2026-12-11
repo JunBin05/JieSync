@@ -7,8 +7,8 @@
 AI-powered restroom and water-facility reporting for Universiti Malaya residential colleges and faculties.
 
 ![Android](https://img.shields.io/badge/Android-Java%20%2B%20XML-3DDC84?logo=android&logoColor=white)
-![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20FCM-FFCA28?logo=firebase&logoColor=black)
-![Gemini](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-4285F4?logo=googlegemini&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20FCM%20%7C%20Hosting-FFCA28?logo=firebase&logoColor=black)
+![Gemini](https://img.shields.io/badge/AI-Gemini%203.5%20Flash-4285F4?logo=googlegemini&logoColor=white)
 ![SDG 6](https://img.shields.io/badge/UN%20SDG-6%20Clean%20Water-26BDE2)
 ![minSdk](https://img.shields.io/badge/minSdk-24-blue)
 
@@ -54,7 +54,7 @@ UM JieSync turns a 10-minute complaint into a **few-second report**:
 |---|---|
 | 🔐 **Auth and Profiles** | UM email sign-in with role-based routing (Resident, Maintenance Staff, Admin); XP, badges and personal water-saved statistics; live **My Active Reports** tracker |
 | 📍 **Location-Aware Reporting** | Building, block, floor and cubicle pickers (block and floor are remembered per building), or a **Door QR** scan of an entrance or cubicle sticker; up to 3 photos; **voice notes** by speech-to-text; one **Analyze & Submit** button; **Duplicate Guard** turns a repeat report into an upvote (+3 XP), and 3 upvotes escalate the ticket automatically; **offline drafts** sync automatically when the connection returns |
-| 🤖 **AI Triage** | **Gemini 2.5 Flash** classifies the fault (overflow, bidet leak, clogged sink, dry shower and more) and returns a severity with a confidence score; non-restroom photos are rejected; urgent leaks are sent to the top of the dispatch queue. Without Gemini, an on-device estimate is used and labelled "photo not verified" for staff to confirm |
+| 🤖 **AI Triage** | **Gemini 3.5 Flash** (Flash-Lite as backup) classifies the fault (overflow, bidet leak, clogged sink, dry shower and more) and returns a severity with a confidence score; non-restroom photos are rejected; urgent leaks are sent to the top of the dispatch queue. Without Gemini, an on-device estimate is used and labelled "photo not verified" for staff to confirm |
 | 🛠️ **Dispatch and Lifecycle** | Priority Dispatch (P1 to P4 by severity and SLA), **Assigned to Me** filter, Accept, Start Repair, Upload Proof with contractor note, Release and Dismiss Invalid; a ticket accepted by one staff member is locked for the others; **push notifications** to the reporter, plus a 15-minute background check while the app is closed; Door QR sticker generator |
 | ✅ **Verification and Impact** | The reporter confirms the fix in one tap, or two other residents confirm it; **Still Broken** reopens the ticket as urgent and returns it to the shared queue; calculates litres of water saved; XP and water-saved totals are recorded in a tamper-proof ledger; campus **restroom health heatmap**; individual and hostel leaderboards; **Admin Console** with SDG 6 analytics and staff management |
 
@@ -93,10 +93,11 @@ Hours saved are measured against a 24-hour manual-repair baseline: `24 − actua
 | **Build** | Gradle with AGP 9.4, version catalog (`libs.versions.toml`); compileSdk 35, targetSdk 34, minSdk 24 (Android 7.0+) |
 | **Authentication** | Firebase Authentication (email and password, restricted to UM domains) |
 | **Database** | Cloud Firestore with real-time listeners and role-aware **security rules** (`firestore.rules`), including an append-only XP ledger (`xpEvents`) |
-| **File storage** | Firebase Cloud Storage for report and repair-proof photos, with a compressed Firestore fallback (`ticketPhotos`, one document per photo) |
+| **File storage** | Report and repair-proof photos are stored compressed in Firestore (`ticketPhotos`, one document per photo). Firebase Cloud Storage is used instead when the project has it (Blaze plan) |
 | **Push notifications** | Firebase Cloud Messaging, plus an in-app ticket status watcher and a 15-minute background check (`JobScheduler`) |
-| **AI** | Google **Gemini 2.5 Flash** (multimodal vision), called through a secure Cloud Function proxy, with an on-device fallback when offline |
-| **Serverless** | Cloud Functions for Firebase (Node.js 22, `asia-southeast1`): AI triage proxy, status-change notifications, and a scheduled job that closes tickets left unverified for 48 hours |
+| **AI** | Google **Gemini 3.5 Flash** (multimodal vision), through a Cloud Function proxy when deployed, otherwise directly with each developer's own key; on-device fallback when offline |
+| **Serverless** | Cloud Functions for Firebase (Node.js 22, `asia-southeast1`, Blaze plan only): AI triage proxy, status-change notifications, and a scheduled job that closes tickets left unverified for 48 hours |
+| **Web links** | Firebase Hosting (`jiesync-yz.web.app`): the Door QR landing page and the `assetlinks.json` that lets QR links open the app directly (Android App Links) |
 | **Maps** | Leaflet.js with OpenStreetMap tiles, in a WebView; 24 geo-verified UM zones |
 | **QR** | ZXing (`zxing-android-embedded`) for scanning Door QR stickers and generating printable ones |
 | **Voice** | Android `RecognizerIntent` (speech-to-text) |
@@ -126,7 +127,7 @@ flowchart LR
         CF["Cloud Functions<br/>asia-southeast1"]
     end
 
-    GEM["✨ Gemini 2.5 Flash"]
+    GEM["✨ Gemini 3.5 Flash"]
 
     DM <-->|real-time listeners| FS
     UI --> AUTH
@@ -154,27 +155,48 @@ The AI fallback chain is: **Cloud Function proxy**, then **direct Gemini** (if a
 ```bash
 git clone https://github.com/JunBin05/JieSync.git
 cd JieSync
+git config core.hooksPath .githooks   # recommended: blocks committing keys by accident
 ```
 1. Open the folder in Android Studio and let Gradle sync.
-2. *(Optional, for on-device Gemini)* Add your key to `local.properties`. Create it in [Google AI Studio](https://aistudio.google.com/apikey); a valid key starts with `AIza`:
+2. *(Optional, for Gemini photo checks)* Add your own key to `local.properties`. Create it in [Google AI Studio](https://aistudio.google.com/apikey); a valid key starts with `AIza`. Without a key the app uses the on-device estimate.
    ```properties
    GEMINI_API_KEY=your_key_here
    ```
-3. Press **Run ▶** to install on a device or emulator.
+3. Plug in your phone over USB (USB debugging on) and press **Run ▶**.
+   - If an older JieSync is on the phone, **uninstall it first**: builds signed with a different key cannot install over it.
+4. Register an account in the app. New accounts are Residents; an admin sets `users/{uid}.role` to `STAFF` or `ADMIN` in the Firestore console.
 
-`app/google-services.json` is already included and points to the `um-jiesync` Firebase project.
+`app/google-services.json` is included and points to the team's **`jiesync-yz`** Firebase project.
 
-### Deploy the backend *(optional)*
+### Door QR links
+Floor stickers encode `https://jiesync-yz.web.app/door?zone=…&block=…&floor=…`. Scanning one with the phone camera opens JieSync on the Report screen with the location filled in.
+
+- All debug builds are signed with the shared team key `app/jiesync-debug.keystore`. Its SHA-256 is listed in `hosting/public/.well-known/assetlinks.json`, so Android opens the link straight in the app on every teammate's phone.
+- On a phone that hasn't verified the link yet, the web page opens briefly and then hands over to the app. To skip the page: **Settings → Apps → JieSync → Open by default → Open supported links**.
+- Another Firebase project can set its own sticker host with `DOOR_LINK_HOST=…` in `local.properties`.
+
+### Deploy the backend *(optional, project owner)*
 ```bash
-npm install -g firebase-tools
-firebase login
-firebase deploy --only firestore:rules,storage   # deploy together with the matching app build
+npx firebase-tools login
+npx firebase-tools deploy --only firestore:rules,hosting   # deploy rules together with the matching app build
 
-# Cloud Functions need the Blaze plan
+# Cloud Storage and Cloud Functions need the Blaze plan
+npx firebase-tools deploy --only storage
 cd functions && npm install
 echo "GEMINI_API_KEY=your_key_here" > .env   # do not commit this file
-firebase deploy --only functions
+npx firebase-tools deploy --only functions
 ```
+After changing the signing key, add the new SHA-256 to `assetlinks.json` and deploy `hosting` again.
+
+### Keys and security
+| File | In Git? | Why |
+|---|---|---|
+| `app/google-services.json`, `.firebaserc` | ✅ Yes | Firebase client config. The key in it is public by design. It is restricted in Google Cloud to this app (package + shared debug SHA-1) and to the Firebase APIs only; Firestore security rules protect the data |
+| `app/jiesync-debug.keystore` | ✅ Yes | Shared debug signing key (password `android`). Not a secret; it gives every build the same signature |
+| `local.properties` | ❌ Never | Your SDK path, your Gemini key and release-signing passwords |
+| Release keystore, `.env`, service-account JSON | ❌ Never | Real secrets; keep them outside the repo |
+
+The pre-commit check in `.githooks/pre-commit` blocks these files and anything that looks like an API key or private key. The Gemini key is sent in a request header together with the app's package and signing fingerprint, so it can be restricted to this app as well.
 
 ### Test locally with the Firebase Emulator *(no production data touched)*
 ```bash
@@ -192,7 +214,7 @@ Debug builds include five sample fault photos (**Sample Photo** button on the Re
 
 | Check | Result |
 |---|---|
-| Unit tests (`./gradlew testDebugUnitTest`) | ✅ 46 / 46 passing: lifecycle, sorting, campus directory, water formula, fault-note classifier, XP ledger, Door QR format |
+| Unit tests (`./gradlew testDebugUnitTest`) | ✅ 47 / 47 passing: lifecycle, sorting, campus directory, water formula, fault-note classifier, XP ledger, Door QR format |
 | 100-user load test (`loadtest/nfr1-load-test.mjs`) | ✅ Without Cloud Storage: dashboard p95 **1.56 s**, submit p95 **0.79 s**. With Cloud Storage: dashboard p95 **0.87 s**, submit p95 **0.35 s** |
 | Security-rules probe (`scripts/rules-probe.mjs`) | ✅ 30 / 30 allow/deny cases as expected |
 | End-to-end manual run | 54 test cases, 46 passing; 117 screenshots: see [`docs/qa/`](docs/qa/) |
@@ -216,10 +238,13 @@ JieSync/
 │   └── util/            # Door QR codec, offline queue, image compressor
 ├── app/src/main/assets/um_map.html   # Leaflet campus heatmap
 ├── app/src/debug/assets/sample_faults/   # Sample fault photos (debug builds only)
+├── app/jiesync-debug.keystore        # Shared team debug signing key (not secret)
 ├── functions/           # Cloud Functions: AI proxy, push, 48 h auto-resolve
+├── hosting/public/      # Door QR landing page and assetlinks.json (Firebase Hosting)
 ├── loadtest/            # NFR 1: 100-concurrent-user load test
 ├── scripts/             # Emulator seeder and security-rules probe
 ├── docs/                # Requirements, role distribution, QA report
+├── .githooks/           # Pre-commit check that blocks keys and private files
 ├── firestore.rules      # Role-based security rules
 └── storage.rules
 ```
