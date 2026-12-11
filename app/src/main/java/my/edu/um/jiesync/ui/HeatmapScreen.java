@@ -268,7 +268,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         });
         String html = readMapAssetHtml();
         if (html != null) {
-            wv.loadDataWithBaseURL("https://um-jiesync.web.app/", html, "text/html", "UTF-8", null);
+            wv.loadDataWithBaseURL("https://" + my.edu.um.jiesync.BuildConfig.DOOR_LINK_HOST + "/", html, "text/html", "UTF-8", null);
         } else {
             wv.loadUrl("file:///android_asset/um_map.html");
         }

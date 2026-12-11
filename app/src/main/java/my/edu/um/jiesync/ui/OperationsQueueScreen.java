@@ -1111,7 +1111,7 @@ public class OperationsQueueScreen extends Fragment
         });
         String html = readMapAssetHtml();
         if (html != null) {
-            webviewOpsMap.loadDataWithBaseURL("https://um-jiesync.web.app/", html, "text/html", "UTF-8", null);
+            webviewOpsMap.loadDataWithBaseURL("https://" + my.edu.um.jiesync.BuildConfig.DOOR_LINK_HOST + "/", html, "text/html", "UTF-8", null);
         } else {
             webviewOpsMap.loadUrl("file:///android_asset/um_map.html");
         }
