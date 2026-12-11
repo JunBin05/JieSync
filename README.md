@@ -24,9 +24,9 @@ Every day, students in UM's residential colleges (KKs) run into the same problem
 
 UM JieSync turns a 10-minute complaint into a **few-second report**:
 
-1. **Snap.** A resident tags the exact cubicle, or scans the QR sticker on the restroom door, and takes a photo.
+1. **Snap.** A resident scans the floor's QR sticker with the phone camera (or picks building, block and floor) and takes a photo.
 2. **Triage.** Gemini Vision identifies the fault and assigns a severity. Active leaks go straight to the urgent queue.
-3. **Dispatch.** Maintenance staff see the reports ranked P1 to P4 by severity and SLA, accept a job and upload photo proof of the repair.
+3. **Dispatch.** The admin sees the reports ranked P1 to P4 by severity and SLA and dispatches each one to a maintenance staff member, who repairs it and uploads photo proof.
 4. **Verify.** The ticket closes only after the reporter, or two other residents, confirm the fix. No more "marked fixed but still broken".
 5. **Impact.** Every repair adds to the litres of water saved, shown on a live campus heatmap and on college leaderboards.
 
@@ -37,14 +37,19 @@ UM JieSync turns a 10-minute complaint into a **few-second report**:
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="docs/qa/screenshots/report/R09_home_after_submit.jpg" width="15%" alt="Resident home with live heatmap">
-  <img src="docs/qa/screenshots/report/08b_ai_result_card.jpg" width="15%" alt="AI triage result card">
-  <img src="docs/qa/screenshots/report/R24_staff_queue_reopened_unassigned.jpg" width="15%" alt="Staff priority dispatch queue">
-  <img src="docs/qa/screenshots/report/R17_verify_screen_photos.jpg" width="15%" alt="Before and after repair verification">
-  <img src="docs/qa/screenshots/report/R32_leaderboard_after_ledger.jpg" width="15%" alt="Campus leaderboard">
-  <img src="docs/qa/screenshots/report/42_admin_console.jpg" width="15%" alt="Admin console with SDG 6 analytics">
+  <img src="docs/screenshots/1_home.jpg" width="24%" alt="Resident home with live campus heatmap">
+  <img src="docs/screenshots/2_ai_triage.jpg" width="24%" alt="Gemini 3.5 Flash triage result: Toilet Overflow, Critical 5/5">
+  <img src="docs/screenshots/3_dispatch.jpg" width="24%" alt="Admin priority dispatch queue">
+  <img src="docs/screenshots/4_verify.jpg" width="24%" alt="Before and after repair verification">
 </p>
-<p align="center"><sub>Resident home · AI triage · Priority dispatch · Fix verification · Leaderboard · Admin console</sub></p>
+<p align="center"><sub>Resident home with live heatmap · Gemini AI triage · Priority dispatch · Fix verification</sub></p>
+<p align="center">
+  <img src="docs/screenshots/5_leaderboard.jpg" width="24%" alt="Profile with XP and campus leaderboard">
+  <img src="docs/screenshots/6_admin.jpg" width="24%" alt="Admin console with SDG 6 analytics and staff roles">
+  <img src="docs/screenshots/7_door_qr.jpg" width="24%" alt="Door QR sticker generator">
+</p>
+<p align="center"><sub>Profile and leaderboard · Admin console · Door QR sticker generator</sub></p>
+<p align="center"><sub>Captured from the current debug build on an Android emulator with the seeded demo data (<code>scripts/seed-emulator.mjs</code>).</sub></p>
 
 ---
 
@@ -53,10 +58,10 @@ UM JieSync turns a 10-minute complaint into a **few-second report**:
 | Module | What it does |
 |---|---|
 | 🔐 **Auth and Profiles** | UM email sign-in with role-based routing (Resident, Maintenance Staff, Admin); XP, badges and personal water-saved statistics; live **My Active Reports** tracker |
-| 📍 **Location-Aware Reporting** | Building, block, floor and cubicle pickers (block and floor are remembered per building), or a **Door QR** scan of an entrance or cubicle sticker; up to 3 photos; **voice notes** by speech-to-text; one **Analyze & Submit** button; **Duplicate Guard** turns a repeat report into an upvote (+3 XP), and 3 upvotes escalate the ticket automatically; **offline drafts** sync automatically when the connection returns |
+| 📍 **Location-Aware Reporting** | Building, block and floor pickers (block and floor are remembered per building), or a **Door QR** floor sticker: scanned with the phone camera it opens the app with the location filled in, or scanned inside the app; up to 3 photos; **voice notes** by speech-to-text; one **Analyze & Submit** button; **Duplicate Guard** turns a repeat report into an upvote (+3 XP), and 3 upvotes escalate the ticket automatically; **offline drafts** sync automatically when the connection returns |
 | 🤖 **AI Triage** | **Gemini 3.5 Flash** (Flash-Lite as backup) classifies the fault (overflow, bidet leak, clogged sink, dry shower and more) and returns a severity with a confidence score; non-restroom photos are rejected; urgent leaks are sent to the top of the dispatch queue. Without Gemini, an on-device estimate is used and labelled "photo not verified" for staff to confirm |
-| 🛠️ **Dispatch and Lifecycle** | Priority Dispatch (P1 to P4 by severity and SLA), **Assigned to Me** filter, Accept, Start Repair, Upload Proof with contractor note, Release and Dismiss Invalid; a ticket accepted by one staff member is locked for the others; **push notifications** to the reporter, plus a 15-minute background check while the app is closed; Door QR sticker generator |
-| ✅ **Verification and Impact** | The reporter confirms the fix in one tap, or two other residents confirm it; **Still Broken** reopens the ticket as urgent and returns it to the shared queue; calculates litres of water saved; XP and water-saved totals are recorded in a tamper-proof ledger; campus **restroom health heatmap**; individual and hostel leaderboards; **Admin Console** with SDG 6 analytics and staff management |
+| 🛠️ **Dispatch and Lifecycle** | Priority Dispatch (P1 to P4 by severity and SLA); the **admin dispatches** each new report to a staff member and can **reassign** it; staff see an **Assigned to Me** filter and work only on their own tickets: Start Repair, Upload Proof with contractor note, Release; Dismiss Invalid / Duplicate; campus map of open tickets; **push notifications** to the reporter, plus a 15-minute background check while the app is closed; printable **Door QR sticker** generator (one sticker per floor) |
+| ✅ **Verification and Impact** | The reporter confirms the fix in one tap, or two other residents confirm it; **Still Broken** reopens the ticket as urgent and sends it back to the admin to dispatch again; calculates litres of water saved; XP and water-saved totals are recorded in a tamper-proof ledger; campus **restroom health heatmap**; individual and hostel leaderboards; **Admin Console** with SDG 6 analytics and staff management |
 
 ### Ticket lifecycle
 
@@ -64,8 +69,9 @@ UM JieSync turns a 10-minute complaint into a **few-second report**:
 stateDiagram-v2
     direction LR
     [*] --> Reported: Resident submits
-    Reported --> Dispatched: Staff accepts
-    Dispatched --> InRepair: Start repair
+    Reported --> Dispatched: Admin dispatches to staff
+    Dispatched --> Dispatched: Admin reassigns
+    Dispatched --> InRepair: Staff starts repair
     InRepair --> PendingVerification: Upload proof
     PendingVerification --> Resolved: Reporter, or 2 residents, confirm
     PendingVerification --> Reported: "Still broken" (reopened as urgent)
@@ -125,22 +131,27 @@ flowchart LR
         ST[("Cloud Storage<br/>photos")]
         FCM["Cloud Messaging"]
         CF["Cloud Functions<br/>asia-southeast1"]
+        HOST["Hosting<br/>door page · assetlinks.json"]
     end
 
     GEM["✨ Gemini 3.5 Flash"]
+    QR["🏷️ Door QR sticker"]
 
     DM <-->|real-time listeners| FS
     UI --> AUTH
     UI --> ST
     OQ -->|sync on reconnect| FS
     AI -->|ID token| CF
+    AI -.->|own API key| GEM
     CF --> GEM
     FS -->|status change trigger| CF
     CF --> FCM
     FCM -->|push notification| UI
+    QR -->|camera scan| HOST
+    HOST -->|App Link| UI
 ```
 
-The AI fallback chain is: **Cloud Function proxy**, then **direct Gemini** (if a key is set in `local.properties`), then the **on-device estimate**. A resident can always submit a report, even offline.
+The AI fallback chain is: **Cloud Function proxy** (when deployed), then **direct Gemini** (if a key is set in `local.properties`; it tries Gemini 3.5 Flash, then Flash-Lite), then the **on-device estimate**. A resident can always submit a report, even offline.
 
 ---
 
@@ -206,7 +217,7 @@ node scripts/rules-probe.mjs                # optional: 30 allow/deny checks of 
 ./gradlew installDebug -PuseEmulator=true   # QA build pointing at 10.0.2.2
 ```
 
-Debug builds include five sample fault photos (**Sample Photo** button on the Report screen). They are AI-generated pictures for demos, not photos of UM facilities.
+Debug builds include five sample fault photos (**Sample Photo** button on the Report screen) and matching after-repair photos that the Verify screen shows for seeded demo tickets. They are AI-generated pictures for demos, not photos of UM facilities, and release builds leave them out.
 
 ---
 
@@ -219,7 +230,7 @@ Debug builds include five sample fault photos (**Sample Photo** button on the Re
 | Security-rules probe (`scripts/rules-probe.mjs`) | ✅ 30 / 30 allow/deny cases as expected |
 | End-to-end manual run | 54 test cases, 46 passing; 117 screenshots: see [`docs/qa/`](docs/qa/) |
 
-Open items from QA v1.1: AI photo checks (TC-21, TC-23) need a valid Gemini key or the deployed Cloud Function; the 3-tap report target is met only with a cubicle QR sticker.
+Open items from QA v1.1: the AI photo checks (TC-21, TC-23) failed then because the Gemini key was invalid. With a valid key, live Gemini 3.5 Flash triage now works (see the AI triage screenshot); these cases need a re-run. Since stickers are now one per floor, the 3-tap report target (scan, photo, submit) is met with any Door QR sticker.
 
 Full QA report: [`docs/qa/UM-JieSync-QA-Test-Report.pdf`](docs/qa/UM-JieSync-QA-Test-Report.pdf)
 
@@ -237,13 +248,13 @@ JieSync/
 │   ├── ui/              # Report, Heatmap, Operations, Verify, Profile screens
 │   └── util/            # Door QR codec, offline queue, image compressor
 ├── app/src/main/assets/um_map.html   # Leaflet campus heatmap
-├── app/src/debug/assets/sample_faults/   # Sample fault photos (debug builds only)
+├── app/src/debug/assets/   # Debug only: sample fault photos (sample_faults/) and demo after-repair photos (demo_after/)
 ├── app/jiesync-debug.keystore        # Shared team debug signing key (not secret)
 ├── functions/           # Cloud Functions: AI proxy, push, 48 h auto-resolve
 ├── hosting/public/      # Door QR landing page and assetlinks.json (Firebase Hosting)
 ├── loadtest/            # NFR 1: 100-concurrent-user load test
 ├── scripts/             # Emulator seeder and security-rules probe
-├── docs/                # Requirements, role distribution, QA report
+├── docs/                # Requirements, role distribution, QA report, README screenshots (docs/screenshots/)
 ├── .githooks/           # Pre-commit check that blocks keys and private files
 ├── firestore.rules      # Role-based security rules
 └── storage.rules
