@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "258919466881",
-    "project_id": "um-jiesync",
-    "storage_bucket": "um-jiesync.firebasestorage.app"
+    "project_number": "680932521359",
+    "project_id": "jiesync-yz",
+    "storage_bucket": "jiesync-yz.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:258919466881:android:856e161827f0064791ca80",
+        "mobilesdk_app_id": "1:680932521359:android:d69feec79ef5497df9c7fa",
         "android_client_info": {
           "package_name": "my.edu.um.jiesync"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyCSs1cpLaOI7Vnswex_aIe4M3TinN2b2ck"
+          "current_key": "AIzaSyAKGNdJ1lktt4FYFhSPudcP5sQ0m7VTrgM"
         }
       ],
       "services": {

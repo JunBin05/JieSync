@@ -1,13 +1,19 @@
 #!/bin/sh
-# Blocks commits that would publish keys or per-developer Firebase config.
+# Blocks commits that would publish keys or private files.
 # Turn it on once per clone:   git config core.hooksPath .githooks
 # Skip it for one commit (only if you are sure):   git commit --no-verify
+#
+# Shared on purpose (allowed): app/google-services.json and .firebaserc (the team's Firebase project,
+# jiesync-yz; its client key is public by design and protected by Firestore rules and key
+# restrictions) and app/jiesync-debug.keystore (shared debug key).
 
 fail=0
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
 
 # 1. Files that must never be committed
-blocked_files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E \
-  '(^|/)(google-services\.json|\.firebaserc|local\.properties|\.env(\..*)?|.*\.(jks|keystore|p12|pem|bak)|.*service-?account.*\.json)$')
+blocked_files=$(echo "$staged" | grep -E \
+  '(^|/)(local\.properties|\.env(\..*)?|.*\.(jks|keystore|p12|pem|bak)|.*service-?account.*\.json)$' \
+  | grep -vxE 'app/jiesync-debug\.keystore')
 if [ -n "$blocked_files" ]; then
   echo "pre-commit: these files must not be committed:"
   echo "$blocked_files" | sed 's/^/  - /'
@@ -15,9 +21,10 @@ if [ -n "$blocked_files" ]; then
   fail=1
 fi
 
-# 2. Secrets inside the added lines of any staged file
+# 2. Secrets inside the added lines of staged files (the shared Firebase config is skipped)
 secret_pattern='AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"[[:space:]]*:'
-hits=$(git diff --cached -U0 --no-color | grep -E '^\+[^+]' | grep -nE "$secret_pattern")
+hits=$(git diff --cached -U0 --no-color -- . ':(exclude)app/google-services.json' \
+  | grep -E '^\+[^+]' | grep -nE "$secret_pattern")
 if [ -n "$hits" ]; then
   echo "pre-commit: possible secret in staged changes:"
   echo "$hits" | cut -c1-160 | sed 's/^/  /'

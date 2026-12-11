@@ -26,3 +26,5 @@ local.properties
 *.jks
 *.keystore
 *.bak
+# ...except the shared team debug key (not secret, see app/build.gradle)
+!app/jiesync-debug.keystore
