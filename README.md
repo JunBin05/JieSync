@@ -227,10 +227,19 @@ Debug builds include five sample fault photos (**Sample Photo** button on the Re
 |---|---|
 | Unit tests (`./gradlew testDebugUnitTest`) | ✅ 47 / 47 passing: lifecycle, sorting, campus directory, water formula, fault-note classifier, XP ledger, Door QR format |
 | 100-user load test, NFR 1 (`loadtest/nfr1-load-test.mjs`, 11 Dec 2026) | ✅ 100 users × 3 rounds against the current jiesync-yz rules, 0 errors, 100% under 3 s: dashboard p95 **1.79 s**, submit p95 **1.03 s**, photo view p95 **0.20 s**. [Report](loadtest/results/2026-12-11T06-16-09_emulator/report.html) |
-| In-app timing, NFR 1 (Pixel 9 emulator, 5 runs, 11 Dec 2026) | ✅ Login → dashboard avg **1.22 s** (max 1.64 s); report submit avg **0.56 s** (max 1.81 s); all under 3 s |
 | AI photo triage (Gemini 3.5 Flash) | ✅ Live and working: a restroom photo was graded Toilet Overflow, Critical 5/5, 98% confidence, in about 2.2 s. If Flash is busy, the app falls back to Flash Lite, then to the on-device estimate |
 | Security-rules probe (`scripts/rules-probe.mjs`) | ✅ 30 / 30 allow/deny cases as expected (run 4 Dec 2026, before the admin-dispatch rule change) |
 | End-to-end manual run (QA v1.1) | 54 test cases, 46 passing; 117 screenshots: see [`docs/qa/`](docs/qa/) |
+
+**NFR 1 load test, 11 Dec 2026** (100 concurrent users × 3 rounds, Firebase Local Emulator Suite with the jiesync-yz rules):
+
+| Operation | Requests | Errors | Avg (ms) | p50 | p95 | Max | % < 3 s |
+|---|---|---|---|---|---|---|---|
+| dashboard_load | 300 | 0 | 1068 | 924 | 1792 | 1846 | 100% |
+| submit_report | 300 | 0 | 505 | 470 | 1030 | 1103 | 100% |
+| photo_view | 300 | 0 | 69 | 59 | 202 | 213 | 100% |
+
+<img src="docs/screenshots/nfr1_load_test.png" width="720" alt="NFR 1 load test report: PASS, every request under the 3 s threshold">
 
 Open items from QA v1.1: the AI photo checks (TC-21, TC-23) failed then because the Gemini key was invalid. The key is now fixed, and TC-21 (restroom photo triage) passes with live Gemini 3.5 Flash (see the AI triage screenshot above). TC-23 (a non-restroom photo is rejected) still needs a re-run. The rules probe also needs a re-run against the new admin-dispatch rules. Since stickers are now one per floor, the 3-tap report target (scan, photo, submit) is met with any Door QR sticker.
 
