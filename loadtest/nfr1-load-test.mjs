@@ -19,7 +19,7 @@
  *   --target emulator  (default) Firebase Local Emulator Suite (Auth :9099, Firestore :8080).
  *                      Creates N real test users, seeds tickets, measures dashboard + submit.
  *                      Uses the project's real firestore.rules, so rule evaluation cost is included.
- *   --target live      Real "um-jiesync" Firestore over the internet. READS ONLY (dashboard).
+ *   --target live      Real Firestore of the .firebaserc project (jiesync-yz) over the internet. READS ONLY (dashboard).
  *                      Needs one test account: set LOADTEST_EMAIL / LOADTEST_PASSWORD.
  *                      Writes are skipped because client rules forbid deleting tickets, so test
  *                      tickets would pollute the real Operations queue.
@@ -80,10 +80,18 @@ const ISSUES = [
 ];
 
 // ---------- helpers ----------
+// The live Firebase API key is restricted to the Android app (package + signing SHA-1), so live sign-in
+// sends the same identity headers the app does. Default: the shared team debug key (not secret).
+const ANDROID_HEADERS = IS_LIVE
+  ? { "X-Android-Package": "my.edu.um.jiesync",
+      "X-Android-Cert": process.env.LOADTEST_ANDROID_CERT || "8354073126C7C74868909DFC40D1C724EB2B969C" }
+  : {};
+
 async function http(method, url, token, body) {
   const res = await fetch(url, {
     method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}),
+               ...(url.includes("key=") ? ANDROID_HEADERS : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
