@@ -75,12 +75,25 @@ public interface TicketRepository {
                        @NonNull Callback callback);
 
     /**
+     * Admin only: hands a ticket to a Maintenance Staff member. A REPORTED ticket becomes DISPATCHED
+     * to that staff member; a DISPATCHED or IN_REPAIR ticket keeps its status and changes hands.
+     * Fails if the ticket is no longer in {@code expectedStatus}.
+     */
+    void assignToStaff(@NonNull String ticketId, @NonNull TicketStatus expectedStatus,
+                       @NonNull String adminUid, @NonNull String assigneeUid,
+                       @NonNull String assigneeName, @NonNull Callback callback);
+
+    /**
      * Dismisses an invalid/duplicate/false-alarm ticket directly to RESOLVED (DISMISSED_INVALID).
      */
     void dismissInvalidTicket(@NonNull String ticketId, @NonNull String staffUid,
                               @NonNull String staffName, @NonNull String reason,
                               @NonNull Callback callback);
 
-    /** Testing helper: inserts {@link SampleTickets} reported by {@code reporterUid}. */
-    void addSampleTickets(@NonNull String reporterUid, @NonNull Callback callback);
+    /**
+     * Testing helper: inserts sample tickets reported by {@code reporterUid}. {@code photos} are JPEG
+     * bytes for {@link SampleTickets#FIRESTORE_SAMPLE_PHOTOS}, in order (may be shorter or empty).
+     */
+    void addSampleTickets(@NonNull String reporterUid, @NonNull java.util.List<byte[]> photos,
+                          @NonNull Callback callback);
 }

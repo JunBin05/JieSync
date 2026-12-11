@@ -1,6 +1,8 @@
 package my.edu.um.jiesync.ui;
 
+import my.edu.um.jiesync.data.PhotoStore;
 import my.edu.um.jiesync.util.BrandColors;
+import my.edu.um.jiesync.util.RemoteImageLoader;
 import android.annotation.SuppressLint;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -19,6 +21,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
+import android.view.ViewTreeObserver;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
@@ -30,6 +33,7 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -49,9 +53,12 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 import my.edu.um.jiesync.MainActivity;
 import my.edu.um.jiesync.R;
@@ -88,6 +95,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
     private String activeCategory = "ALL";
     private String searchQuery = "";
     private boolean isFacilitiesExpanded = false;
+    @Nullable private String lastFacilitiesSignature;
+    private final Map<WebView, String> lastZonesJs = new WeakHashMap<>();
     private static final int DEFAULT_FACILITY_LIMIT = 5;
     private boolean previewMapReady = false;
     private boolean useVectorMapFallback = false;
@@ -251,6 +260,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         wv.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
+                lastZonesJs.remove(view); // fresh page: the next push must not be skipped
                 if (isAdded() && onReady != null) {
                     onReady.run();
                 }
@@ -310,7 +320,122 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         String jsonLiteral = JSONObject.quote(arr.toString());
         boolean isDark = isNightMode();
         String js = "if (window.updateZones) window.updateZones(" + jsonLiteral + ", " + interactive + ", " + isDark + ");";
+        // Skip identical pushes: re-adding every marker makes the WebView redraw for nothing
+        if (js.equals(lastZonesJs.get(target))) return;
+        lastZonesJs.put(target, js);
         target.evaluateJavascript(js, null);
+    }
+
+    /** The ticket's photos that can be shown: the report photo first, then any added by upvoters. */
+    @NonNull
+    private static List<String> displayablePhotos(@NonNull Ticket t) {
+        List<String> out = new ArrayList<>();
+        if (PhotoStore.isDisplayable(t.getPhotoUrl())) out.add(t.getPhotoUrl().trim());
+        for (String url : t.getPhotoUrls()) {
+            if (PhotoStore.isDisplayable(url) && !out.contains(url.trim())) out.add(url.trim());
+        }
+        return out;
+    }
+
+    /** A row of rounded thumbnails; tapping one opens it full screen. */
+    @NonNull
+    private View buildTicketPhotoStrip(@NonNull Ticket t, @NonNull List<String> photos) {
+        HorizontalScrollView strip = new HorizontalScrollView(requireContext());
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stripLp.topMargin = dp(8);
+        strip.setLayoutParams(stripLp);
+
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        strip.addView(row);
+
+        for (int i = 0; i < photos.size(); i++) {
+            String url = photos.get(i);
+            ImageView iv = new ImageView(requireContext());
+            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(104), dp(78));
+            if (i < photos.size() - 1) ivLp.setMarginEnd(dp(6));
+            iv.setLayoutParams(ivLp);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setCornerRadius(dp(10));
+            shape.setColor(ContextCompat.getColor(requireContext(), R.color.glass_card_fill));
+            iv.setBackground(shape);
+            iv.setClipToOutline(true);
+            iv.setContentDescription("Reported photo " + (i + 1) + " of " + photos.size());
+            RemoteImageLoader.load(requireContext(), url, iv, R.drawable.bg_before_leak_art);
+            iv.setOnClickListener(v -> showTicketPhotoFullScreen(t, url));
+            row.addView(iv);
+        }
+        return strip;
+    }
+
+    private void showTicketPhotoFullScreen(@NonNull Ticket t, @NonNull String url) {
+        if (!isAdded() || getActivity() == null) return;
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+        dismissOverlayIfPresent(contentRoot, "jiesync_ticket_photo_viewer");
+
+        FrameLayout overlay = new FrameLayout(requireContext());
+        overlay.setTag("jiesync_ticket_photo_viewer");
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setBackgroundColor(Color.parseColor("#E606090F"));
+        overlay.setClickable(true);
+        overlay.setElevation(dp(48));
+        overlay.setAlpha(0f);
+
+        ImageView full = new ImageView(requireContext());
+        FrameLayout.LayoutParams imgLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        imgLp.setMargins(dp(16), dp(64), dp(16), dp(48));
+        full.setLayoutParams(imgLp);
+        full.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        RemoteImageLoader.load(requireContext(), url, full, R.drawable.bg_before_leak_art);
+        overlay.addView(full);
+
+        TextView label = new TextView(requireContext());
+        FrameLayout.LayoutParams lblLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        lblLp.setMargins(dp(20), dp(20), dp(20), 0);
+        label.setLayoutParams(lblLp);
+        label.setText(t.getIssueLabel() + " • " + t.getFullLocation() + "\nTap anywhere to close");
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(13f);
+        overlay.addView(label);
+
+        overlay.setOnClickListener(v -> overlay.animate().alpha(0f).setDuration(160)
+                .withEndAction(() -> contentRoot.removeView(overlay)).start());
+        contentRoot.addView(overlay);
+        overlay.animate().alpha(1f).setDuration(180).start();
+    }
+
+    /** Pause / resume the map WebViews, e.g. while the notification shade covers the app. */
+    private void setMapsPaused(boolean paused) {
+        for (WebView wv : new WebView[]{webviewUmMap, fullscreenWebView}) {
+            if (wv == null) continue;
+            if (paused) wv.onPause(); else wv.onResume();
+        }
+    }
+
+    private final ViewTreeObserver.OnWindowFocusChangeListener mapFocusPauser =
+            hasFocus -> setMapsPaused(!hasFocus);
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        setMapsPaused(false);
+        View root = getView();
+        if (root != null) root.getViewTreeObserver().addOnWindowFocusChangeListener(mapFocusPauser);
+    }
+
+    @Override
+    public void onPause() {
+        View root = getView();
+        if (root != null) root.getViewTreeObserver().removeOnWindowFocusChangeListener(mapFocusPauser);
+        setMapsPaused(true);
+        super.onPause();
     }
 
     private boolean isNightMode() {
@@ -943,9 +1068,21 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
 
     private void renderFacilitiesList() {
         if (llFacilitiesContainer == null || !isAdded()) return;
-        llFacilitiesContainer.removeAllViews();
 
         List<RestroomFacility> list = DataManager.getInstance().getFacilities(activeCategory, searchQuery);
+        // Live data often arrives with nothing visible changed: don't rebuild the rows then
+        StringBuilder sig = new StringBuilder()
+                .append(activeCategory).append('|').append(searchQuery).append('|').append(isFacilitiesExpanded);
+        for (RestroomFacility f : list) {
+            sig.append('|').append(f.getLocationTag()).append(',').append(f.getName()).append(',')
+                    .append(f.getStatus()).append(',').append(f.getReportCount()).append(',')
+                    .append(f.getOperationalRestrooms()).append('/').append(f.getTotalRestrooms());
+        }
+        String signature = sig.toString();
+        if (signature.equals(lastFacilitiesSignature) && llFacilitiesContainer.getChildCount() > 0) return;
+        lastFacilitiesSignature = signature;
+        llFacilitiesContainer.removeAllViews();
+
         if (tvFacilitiesCount != null) {
             tvFacilitiesCount.setText(list.size() + " zone" + (list.size() == 1 ? "" : "s"));
         }
@@ -1031,8 +1168,8 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
             textCol.addView(tvName);
 
             TextView tvSub = new TextView(requireContext());
-            String unitWord = "WATER".equalsIgnoreCase(f.getCategory()) ? " units ok" : " cubicles ok";
-            tvSub.setText(f.getLocationTag() + " • " + f.getOperationalRestrooms() + "/" + f.getTotalRestrooms() + unitWord);
+            // 100% when there is no open report; each open report lowers it a little
+            tvSub.setText(f.getLocationTag() + " • " + f.getHealthPercentage() + "% operational");
             tvSub.setTextColor(textSecondary);
             tvSub.setTextSize(11.5f);
             LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -1158,10 +1295,7 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
         sheet.addView(tvTitle);
 
         TextView tvMeta = new TextView(requireContext());
-        String unitWord = "WATER".equalsIgnoreCase(facility.getCategory()) ? " units operational (" : " cubicles operational (";
-        tvMeta.setText(facility.getLocationTag() + " • "
-                + facility.getOperationalRestrooms() + "/" + facility.getTotalRestrooms()
-                + unitWord + facility.getHealthPercentage() + "%)");
+        tvMeta.setText(facility.getLocationTag() + " • " + facility.getHealthPercentage() + "% operational");
         tvMeta.setTextColor(textSecondary);
         tvMeta.setTextSize(12.5f);
         tvMeta.setPadding(0, dp(3), 0, dp(14));
@@ -1240,6 +1374,12 @@ public class HeatmapScreen extends Fragment implements DataManager.OnDataChangeL
                 tvStatus.setTextSize(11.5f);
                 tvStatus.setPadding(0, dp(2), 0, 0);
                 tInner.addView(tvStatus);
+
+                // Everyone can see the reporter's photo (and photos added by upvoters) before upvoting
+                List<String> ticketPhotos = displayablePhotos(t);
+                if (!ticketPhotos.isEmpty()) {
+                    tInner.addView(buildTicketPhotoStrip(t, ticketPhotos));
+                }
 
                 if (t.getStatus() == TicketStatus.REPORTED && t.isUrgentDispatch()) {
                     TextView tvUrgent = new TextView(requireContext());

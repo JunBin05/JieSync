@@ -9,6 +9,9 @@ if (localPropertiesFile.exists()) {
     localProperties.load(new FileInputStream(localPropertiesFile))
 }
 def geminiApiKey = localProperties.getProperty('GEMINI_API_KEY', '')
+// Web host printed on floor QR stickers (https://<host>/door?...). A phone camera opens that link,
+// and Android hands it to the app. Override in local.properties for another Firebase project.
+def doorLinkHost = localProperties.getProperty('DOOR_LINK_HOST', 'jiesync-yz.web.app')
 // QA only: build with -PuseEmulator=true to point Auth + Firestore at the local Firebase Emulator Suite.
 def useFirebaseEmulator = project.hasProperty('useEmulator') && project.property('useEmulator') == 'true'
 
@@ -26,11 +29,32 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "GEMINI_API_KEY", "\"${geminiApiKey}\""
         buildConfigField "boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator ? "true" : "false"
-        manifestPlaceholders = [usesCleartextTraffic: useFirebaseEmulator ? "true" : "false"]
+        buildConfigField "String", "DOOR_LINK_HOST", "\"${doorLinkHost}\""
+        manifestPlaceholders = [usesCleartextTraffic: useFirebaseEmulator ? "true" : "false",
+                                doorLinkHost: doorLinkHost]
+    }
+
+    // Release key: every release APK must be signed with the SAME key, because its SHA-256 is what
+    // hosting/public/.well-known/assetlinks.json trusts for opening QR links straight in the app.
+    // Path and passwords come from local.properties (never committed):
+    //   RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
+    def releaseStoreFile = localProperties.getProperty('RELEASE_STORE_FILE', '')
+    signingConfigs {
+        if (releaseStoreFile) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword localProperties.getProperty('RELEASE_STORE_PASSWORD', '')
+                keyAlias localProperties.getProperty('RELEASE_KEY_ALIAS', '')
+                keyPassword localProperties.getProperty('RELEASE_KEY_PASSWORD', '')
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (releaseStoreFile) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

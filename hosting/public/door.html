@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UM JieSync • Report a restroom problem</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: linear-gradient(180deg, #0f1f3a, #071018); color: #f1f5f9;
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(420px, 90vw); text-align: center; padding: 28px 22px; border-radius: 24px;
+         background: #141c2b; border: 1px solid #263248; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .where { font-size: 18px; font-weight: 700; color: #60a5fa; margin: 14px 0 4px; }
+  p { color: #94a3b8; font-size: 14px; line-height: 1.5; margin: 6px 0; }
+  a.btn { display: block; margin-top: 20px; padding: 15px; border-radius: 16px; background: #047857;
+          color: #fff; font-weight: 700; font-size: 16px; text-decoration: none; }
+  .foot { margin-top: 18px; font-size: 12px; color: #64748b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>UM JieSync</h1>
+  <p>Restroom floor QR</p>
+  <div class="where" id="where">Loading location…</div>
+  <p id="hint">Opening the JieSync app to report a problem on this floor…</p>
+  <a class="btn" id="open" href="#">Open in JieSync</a>
+  <p class="foot">Universiti Malaya • SDG 6 Clean Water &amp; Sanitation</p>
+</main>
+<script>
+  // This page is only a fallback: on a phone with JieSync installed, Android opens the app
+  // directly for https://<host>/door links (verified App Link) and this page is never shown.
+  var params = new URLSearchParams(location.search);
+  var zone = params.get("zone") || params.get("building") || "";
+  var block = params.get("block") || "";
+  var floor = params.get("floor") || "";
+  document.getElementById("where").textContent =
+      zone && block && floor ? zone + " • " + block + " • " + floor : "Unknown location";
+
+  // Where people can download the app (e.g. a Play Store or GitHub release link). Empty hides the button.
+  var APP_DOWNLOAD_URL = "";
+
+  var noApp = params.get("noapp") === "1";
+  params.delete("noapp");
+  var query = params.toString();
+  var isAndroid = /Android/i.test(navigator.userAgent);
+  // If JieSync is not installed, Chrome follows browser_fallback_url (this page, flagged noapp=1)
+  // instead of a dead end, so the visitor sees what to do next
+  var fallback = location.origin + location.pathname + "?" + (query ? query + "&" : "") + "noapp=1";
+  var appLink = isAndroid
+      ? "intent://door?" + query + "#Intent;scheme=jiesync;package=my.edu.um.jiesync;S.browser_fallback_url="
+        + encodeURIComponent(fallback) + ";end"
+      : "jiesync://door?" + query;
+  var btn = document.getElementById("open");
+  var hint = document.getElementById("hint");
+  btn.href = appLink;
+  if (!isAndroid) {
+    hint.textContent = "Open this link on an Android phone with JieSync installed.";
+  } else if (noApp) {
+    hint.textContent = "JieSync is not installed on this phone. Install the app, then scan the QR sticker again.";
+    if (APP_DOWNLOAD_URL) {
+      btn.textContent = "Get JieSync";
+      btn.href = APP_DOWNLOAD_URL;
+    } else {
+      btn.textContent = "Try again";
+    }
+  } else {
+    // An app with a different signing key than assetlinks.json lists lands here: open it by its
+    // package name. Try once automatically; the button stays for browsers that need a tap.
+    setTimeout(function () { location.href = appLink; }, 300);
+  }
+</script>
+</body>
+</html>

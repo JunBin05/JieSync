@@ -74,6 +74,36 @@ public final class SampleTickets {
                 .setCreatedAt(new Date(createdAtMillis));
     }
 
+    /**
+     * Debug-asset photos for {@link #createForFirestore}, in the same order (assets/sample_faults,
+     * debug builds only).
+     */
+    public static final String[] FIRESTORE_SAMPLE_PHOTOS = {
+            "sample_faults/1_toilet_overflow.jpg",
+            "sample_faults/2_bidet_leak.jpg",
+            "sample_faults/3_clogged_sink.jpg",
+    };
+
+    /**
+     * Three new (REPORTED) floor-level tickets for the live Firestore queue. The security rules only
+     * let a signed-in user create a REPORTED ticket reported by themselves, so these are exactly that;
+     * the admin then dispatches them like any real report. Photos come from {@link #FIRESTORE_SAMPLE_PHOTOS}.
+     */
+    public static List<Ticket> createForFirestore(String reporterUid) {
+        long now = System.currentTimeMillis();
+        List<Ticket> list = new ArrayList<>();
+        list.add(newTicket(reporterUid, "KK10", "Block B", "Level 1", "", "Toilet Bowl Overflow",
+                Severity.CRITICAL, 5, true, now - minutes(12))
+                .setDescription("Toilet overflowing, water spreading onto the restroom floor."));
+        list.add(newTicket(reporterUid, "KK12", "Block A", "Level 2", "", "Broken Bidet Leak",
+                Severity.HIGH, 4, true, now - minutes(35))
+                .setDescription("Bidet hose split and spraying non-stop."));
+        list.add(newTicket(reporterUid, "FSKTM", "Block A", "Level 1", "", "Clogged Sink",
+                Severity.MEDIUM, 3, false, now - minutes(80))
+                .setDescription("Sink blocked, water not draining."));
+        return list;
+    }
+
     private static long minutes(int m) {
         return m * 60_000L;
     }

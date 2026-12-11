@@ -31,6 +31,7 @@ import java.util.List;
 import my.edu.um.jiesync.R;
 import my.edu.um.jiesync.data.DataManager;
 import my.edu.um.jiesync.data.Ticket;
+import my.edu.um.jiesync.util.DemoPhotos;
 import my.edu.um.jiesync.util.RemoteImageLoader;
 
 public class VerifyFixScreen extends Fragment implements DataManager.OnDataChangeListener {
@@ -105,13 +106,13 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
         if (ivBeforePhoto != null) {
             ivBeforePhoto.setOnClickListener(v -> {
                 String url = activeTicket != null ? activeTicket.getPhotoUrl() : null;
-                showPhotoViewer(url, R.drawable.bg_before_leak_art, "Before Repair");
+                showPhotoViewer(url, R.drawable.bg_before_leak_art, "Before Repair", false);
             });
         }
         if (ivAfterPhoto != null) {
             ivAfterPhoto.setOnClickListener(v -> {
                 String url = activeTicket != null ? activeTicket.getProofPhotoUrl() : null;
-                showPhotoViewer(url, R.drawable.bg_after_fixed_art, "After Fix");
+                showPhotoViewer(url, R.drawable.bg_after_fixed_art, "After Fix", true);
             });
         }
 
@@ -206,12 +207,22 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
         String beforeUrl = ticket.getPhotoUrl();
         if (ivBeforePhoto != null && (beforeUrl == null || !beforeUrl.equals(loadedBeforeUrl))) {
             loadedBeforeUrl = beforeUrl;
-            RemoteImageLoader.load(requireContext(), beforeUrl, ivBeforePhoto, R.drawable.bg_before_leak_art);
+            if (!DemoPhotos.showIfNoPhoto(requireContext(), beforeUrl, ticket.getIssueType(), false, ivBeforePhoto)) {
+                final ImageView target = ivBeforePhoto;
+                final String issueType = ticket.getIssueType();
+                RemoteImageLoader.load(requireContext(), beforeUrl, target, R.drawable.bg_before_leak_art,
+                        () -> { if (isAdded()) DemoPhotos.show(requireContext(), issueType, false, target); });
+            }
         }
         String afterUrl = ticket.getProofPhotoUrl();
         if (ivAfterPhoto != null && (afterUrl == null || !afterUrl.equals(loadedAfterUrl))) {
             loadedAfterUrl = afterUrl;
-            RemoteImageLoader.load(requireContext(), afterUrl, ivAfterPhoto, R.drawable.bg_after_fixed_art);
+            if (!DemoPhotos.showIfNoPhoto(requireContext(), afterUrl, ticket.getIssueType(), true, ivAfterPhoto)) {
+                final ImageView target = ivAfterPhoto;
+                final String issueType = ticket.getIssueType();
+                RemoteImageLoader.load(requireContext(), afterUrl, target, R.drawable.bg_after_fixed_art,
+                        () -> { if (isAdded()) DemoPhotos.show(requireContext(), issueType, true, target); });
+            }
         }
     }
 
@@ -278,7 +289,8 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
 
     private void showPhotoViewer(@Nullable String urlOrDataUri,
                                  @DrawableRes int fallbackRes,
-                                 @NonNull String label) {
+                                 @NonNull String label,
+                                 boolean afterPhoto) {
         if (!isAdded() || getActivity() == null) return;
         ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
         if (contentRoot == null) return;
@@ -305,7 +317,11 @@ public class VerifyFixScreen extends Fragment implements DataManager.OnDataChang
         imgLp.setMargins(pad, dp(64), pad, dp(48));
         fullImage.setLayoutParams(imgLp);
         fullImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        RemoteImageLoader.load(requireContext(), urlOrDataUri, fullImage, fallbackRes);
+        String issueType = activeTicket != null ? activeTicket.getIssueType() : null;
+        if (!DemoPhotos.showIfNoPhoto(requireContext(), urlOrDataUri, issueType, afterPhoto, fullImage)) {
+            RemoteImageLoader.load(requireContext(), urlOrDataUri, fullImage, fallbackRes,
+                    () -> { if (isAdded()) DemoPhotos.show(requireContext(), issueType, afterPhoto, fullImage); });
+        }
         overlay.addView(fullImage);
 
         TextView tvLabel = new TextView(requireContext());

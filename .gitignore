@@ -16,3 +16,13 @@ local.properties
 
 # Firebase emulator logs (created by "firebase emulators:start")
 *-debug.log
+
+# Firebase CLI deploy cache
+.firebase/
+
+# Secrets and signing keys: never commit
+.env
+.env.*
+*.jks
+*.keystore
+*.bak

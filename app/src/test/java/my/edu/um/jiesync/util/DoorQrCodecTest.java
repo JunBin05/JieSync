@@ -14,7 +14,8 @@ public class DoorQrCodecTest {
     @Test
     public void entranceSticker_roundTrip_hasNoStall() {
         String payload = DoorQrCodec.encodePayload("KK10", "Block B", "Ground Floor");
-        assertEquals("jiesync://door?zone=KK10&block=Block%20B&floor=Ground%20Floor", payload);
+        assertEquals("https://" + my.edu.um.jiesync.BuildConfig.DOOR_LINK_HOST
+                + "/door?zone=KK10&block=Block%20B&floor=Ground%20Floor", payload);
         DoorQrCodec.ParsedDoorQr parsed = DoorQrCodec.parse(payload);
         assertNotNull(parsed);
         assertEquals("KK10", parsed.building);
@@ -60,5 +61,16 @@ public class DoorQrCodecTest {
         assertNull(DoorQrCodec.parse(""));
         assertNull(DoorQrCodec.parse("https://example.com/menu"));
         assertNull(DoorQrCodec.parse("jiesync://door?zone=KK10&block=Block%20B"));
+        assertNull(DoorQrCodec.parse("https://example.com/doorbell?zone=KK10&block=B&floor=1"));
+    }
+
+    @Test
+    public void webLinks_andOldAppLinks_bothParse() {
+        DoorQrCodec.ParsedDoorQr web = DoorQrCodec.parse("https://jiesync-yz.web.app/door?zone=KK10&block=Block%20B&floor=Ground%20Floor");
+        assertNotNull(web);
+        assertEquals("KK10 • Block B • Ground Floor", web.getDisplaySummary());
+        DoorQrCodec.ParsedDoorQr old = DoorQrCodec.parse("jiesync://door?zone=KK10&block=Block%20B&floor=Ground%20Floor");
+        assertNotNull(old);
+        assertEquals("Ground Floor", old.floor);
     }
 }

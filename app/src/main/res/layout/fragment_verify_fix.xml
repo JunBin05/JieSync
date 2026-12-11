@@ -117,7 +117,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Cubicle 2 • Toilet Bowl Overflow Repaired"
+                    android:text="Toilet Bowl Overflow Repaired"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="13sp" />
 

@@ -29,11 +29,25 @@ service cloud.firestore {
         || resource.data.get('assignedStaffUid', '') == ''
         || resource.data.get('assignedStaffUid', '') == request.auth.uid;
       return isStaff() && (
-        (resource.data.status == 'REPORTED' && request.resource.data.status == 'DISPATCHED') ||
+        // only the admin accepts a new report and dispatches it to a staff member
+        (resource.data.status == 'REPORTED' && request.resource.data.status == 'DISPATCHED' && isAdmin()
+          && request.resource.data.get('assignedStaffUid', '') is string
+          && request.resource.data.get('assignedStaffUid', '') != '') ||
         (resource.data.status == 'DISPATCHED' && request.resource.data.status in ['IN_REPAIR', 'REPORTED'] && isOwnerOrAdmin) ||
         (resource.data.status == 'IN_REPAIR' && request.resource.data.status == 'PENDING_VERIFICATION' && isOwnerOrAdmin) ||
         (resource.data.status != 'RESOLVED' && request.resource.data.status == 'RESOLVED' && request.resource.data.get('resolutionType', '') == 'DISMISSED_INVALID')
       );
+    }
+
+    // The admin hands a dispatched or in-repair ticket to another staff member; nothing else changes
+    function isAdminReassign() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return isAdmin()
+        && resource.data.status in ['DISPATCHED', 'IN_REPAIR']
+        && request.resource.data.status == resource.data.status
+        && changed.hasOnly(['assignedStaffUid', 'assignedStaffName', 'updatedAt'])
+        && request.resource.data.get('assignedStaffUid', '') is string
+        && request.resource.data.get('assignedStaffUid', '') != '';
     }
 
     function isResidentUpvote() {
@@ -244,6 +258,7 @@ service cloud.firestore {
         && !('resolutionType' in request.resource.data);
       allow update: if isSignedIn() && (
         isStaffTransition() ||
+        isAdminReassign() ||
         isResidentUpvote() ||
         isResidentVerification()
       );

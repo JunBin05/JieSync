@@ -224,6 +224,40 @@ public class FirestoreTicketRepository implements TicketRepository {
     }
 
     @Override
+    public void assignToStaff(@NonNull String ticketId, @NonNull TicketStatus expectedStatus,
+                              @NonNull String adminUid, @NonNull String assigneeUid,
+                              @NonNull String assigneeName, @NonNull Callback callback) {
+        if (expectedStatus != TicketStatus.REPORTED
+                && expectedStatus != TicketStatus.DISPATCHED
+                && expectedStatus != TicketStatus.IN_REPAIR) {
+            callback.onFailure(new IllegalArgumentException(
+                    "A " + expectedStatus.getLabel() + " ticket can't be assigned."));
+            return;
+        }
+        DocumentReference ticketRef = db.collection(Ticket.COLLECTION).document(ticketId);
+        db.<Void>runTransaction(transaction -> {
+                    DocumentSnapshot snapshot = transaction.get(ticketRef);
+                    requireStatus(snapshot, expectedStatus);
+
+                    Map<String, Object> updates;
+                    if (expectedStatus == TicketStatus.REPORTED) {
+                        updates = statusChange(TicketStatus.DISPATCHED, adminUid);
+                        updates.put(Ticket.FIELD_DISPATCHED_AT, FieldValue.serverTimestamp());
+                    } else {
+                        // Reassignment: same status, new technician (firestore.rules: isAdminReassign)
+                        updates = new HashMap<>();
+                        updates.put(Ticket.FIELD_UPDATED_AT, FieldValue.serverTimestamp());
+                    }
+                    updates.put(Ticket.FIELD_ASSIGNED_STAFF_UID, assigneeUid);
+                    updates.put(Ticket.FIELD_ASSIGNED_STAFF_NAME, assigneeName);
+                    transaction.update(ticketRef, updates);
+                    return null;
+                })
+                .addOnSuccessListener(unused -> callback.onSuccess())
+                .addOnFailureListener(callback::onFailure);
+    }
+
+    @Override
     public void releaseTicket(@NonNull String ticketId, @NonNull String staffUid, boolean isAdmin,
                               @NonNull Callback callback) {
         DocumentReference ticketRef = db.collection(Ticket.COLLECTION).document(ticketId);
@@ -279,9 +313,20 @@ public class FirestoreTicketRepository implements TicketRepository {
     // ---- Testing helper ----------------------------------------------------------------------
 
     @Override
-    public void addSampleTickets(@NonNull String reporterUid, @NonNull Callback callback) {
+    public void addSampleTickets(@NonNull String reporterUid, @NonNull List<byte[]> photos,
+                                 @NonNull Callback callback) {
         WriteBatch batch = db.batch();
-        for (Ticket sample : SampleTickets.create(reporterUid)) {
+        List<Ticket> samples = SampleTickets.createForFirestore(reporterUid);
+        for (int i = 0; i < samples.size(); i++) {
+            Ticket sample = samples.get(i);
+            byte[] jpeg = i < photos.size() ? photos.get(i) : null;
+            if (jpeg != null && jpeg.length > 0) {
+                // Same photo path as a real report without Firebase Storage: a ticketPhotos document
+                String ref = PhotoStore.saveFallback(db, reporterUid, jpeg);
+                if (!ref.isEmpty()) {
+                    sample.setPhotoUrl(ref).setPhotoUrls(Collections.singletonList(ref));
+                }
+            }
             batch.set(db.collection(Ticket.COLLECTION).document(), toNewTicketMap(sample));
         }
         batch.commit()
@@ -343,7 +388,10 @@ public class FirestoreTicketRepository implements TicketRepository {
         map.put(Ticket.FIELD_VERIFIER_UIDS, t.getVerifierUids());
         map.put(Ticket.FIELD_REQUIRED_CONFIRMATIONS, t.getRequiredConfirmations());
         map.put(Ticket.FIELD_CONTRACTOR_NOTE, t.getContractorNote());
-        map.put(Ticket.FIELD_RESOLUTION_TYPE, t.getResolutionType());
+        // A new ticket must not carry resolutionType at all (the rules check the key, even when null)
+        if (t.getResolutionType() != null && !t.getResolutionType().isEmpty()) {
+            map.put(Ticket.FIELD_RESOLUTION_TYPE, t.getResolutionType());
+        }
         map.put(Ticket.FIELD_SEVERITY, t.getSeverity().name());
         map.put(Ticket.FIELD_SEVERITY_SCORE, t.getSeverityScore());
         map.put(Ticket.FIELD_URGENT_DISPATCH, t.isUrgentDispatch());

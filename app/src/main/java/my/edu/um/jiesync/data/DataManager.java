@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import my.edu.um.jiesync.BuildConfig;
 import my.edu.um.jiesync.model.CampusDirectory;
@@ -153,13 +154,26 @@ public class DataManager {
         listeners.remove(listener);
     }
 
+    /**
+     * Coalesces bursts of updates (the four live listeners often fire together) into one UI refresh
+     * on the main thread, so screens rebuild once instead of several times in a row.
+     */
     private void notifyListeners() {
+        if (notifyPending.compareAndSet(false, true)) {
+            mainHandler.postDelayed(dispatchDataChanged, NOTIFY_COALESCE_MS);
+        }
+    }
+
+    private static final long NOTIFY_COALESCE_MS = 120L;
+    private final AtomicBoolean notifyPending = new AtomicBoolean(false);
+    private final Runnable dispatchDataChanged = () -> {
+        notifyPending.set(false);
         for (OnDataChangeListener listener : new ArrayList<>(listeners)) {
             if (listener != null) {
                 listener.onDataChanged();
             }
         }
-    }
+    };
 
     /**
      * Immediately hydrates from JieSyncSession SharedPreferences (0ms) and attaches
@@ -601,24 +615,26 @@ public class DataManager {
     }
 
     /**
-     * Finds an existing open (non-RESOLVED) ticket for the exact same stall/cubicle
-     * so students can upvote/append photos instead of creating duplicate tickets.
+     * Finds an existing open (non-RESOLVED) ticket for the same location so students can
+     * upvote/append photos instead of creating duplicate tickets. Reports are per floor (one QR
+     * per floor), so with no stall this matches any open ticket on that Building/Block/Floor.
      */
     @Nullable
     public Ticket findOpenTicketForStall(@Nullable String zone,
                                          @Nullable String block,
                                          @Nullable String floor,
                                          @Nullable String stallId) {
-        if (zone == null || zone.trim().isEmpty() || stallId == null || stallId.trim().isEmpty()) {
+        if (zone == null || zone.trim().isEmpty()) {
             return null;
         }
+        boolean perFloor = stallId == null || stallId.trim().isEmpty();
         String targetZone = CampusDirectory.normalizeZoneKey(zone);
-        String targetUnit = CampusDirectory.canonicalUnitKey(block, floor, stallId);
+        String targetUnit = CampusDirectory.canonicalUnitKey(block, floor, perFloor ? null : stallId);
 
         for (Ticket t : allTickets) {
             if (t.getStatus() == TicketStatus.RESOLVED) continue;
             String tz = CampusDirectory.normalizeZoneKey(t.getZone());
-            String tUnit = CampusDirectory.canonicalUnitKey(t.getBlock(), t.getFloor(), t.getStallId());
+            String tUnit = CampusDirectory.canonicalUnitKey(t.getBlock(), t.getFloor(), perFloor ? null : t.getStallId());
             if (targetZone.equalsIgnoreCase(tz) && targetUnit.equals(tUnit)) {
                 return t;
             }
@@ -1298,17 +1314,20 @@ public class DataManager {
                     getDouble(snap, LoginScreen.KEY_WATER_SAVED, 0.0),
                     getStrList(snap, XpLedger.FIELD_UNLOCKED_BADGES));
             if (badge == null) return;
-            db.<Void>runTransaction(transaction -> {
+            db.<Boolean>runTransaction(transaction -> {
                         DocumentSnapshot fresh = transaction.get(userRef);
                         DocumentSnapshot event = transaction.get(XpLedger.eventRef(db, uid, XpLedger.TYPE_BADGE, badge));
                         if (event.exists() || getStrList(fresh, XpLedger.FIELD_UNLOCKED_BADGES).contains(badge)) {
-                            return null;
+                            return false;
                         }
                         XpLedger.claim(transaction, db, uid, XpLedger.TYPE_BADGE, badge, XpLedger.xpForBadge(badge), 0.0);
-                        return null;
+                        return true;
                     })
-                    // one badge per round; check again for the next one
-                    .addOnSuccessListener(unused -> checkAndAwardMilestoneBadges(uid))
+                    // one badge per round; check again for the next one only if this one was granted
+                    // (otherwise an already-logged badge would make this loop forever)
+                    .addOnSuccessListener(granted -> {
+                        if (Boolean.TRUE.equals(granted)) checkAndAwardMilestoneBadges(uid);
+                    })
                     .addOnFailureListener(e -> Log.w(TAG, "Milestone badge " + badge + " failed: " + e.getMessage()));
         });
     }

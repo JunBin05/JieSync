@@ -38,7 +38,23 @@ public final class GlassBanner {
             activeDismissRunnable = null;
         }
 
+        // A banner already on screen just swaps its text: no remove/re-add pop between messages
         View existing = root.findViewWithTag(BANNER_TAG);
+        if (existing != null && existing.getAlpha() > 0.5f) {
+            TextView tvExisting = existing.findViewById(R.id.tv_banner_message);
+            if (tvExisting != null) {
+                existing.animate().cancel();
+                existing.setAlpha(1f);
+                existing.setScaleX(1f);
+                existing.setScaleY(1f);
+                existing.setTranslationY(0f);
+                tvExisting.setText(message);
+                final View shown = existing;
+                activeDismissRunnable = () -> dismiss(root, shown);
+                MAIN_HANDLER.postDelayed(activeDismissRunnable, 2300);
+                return;
+            }
+        }
         if (existing != null) {
             existing.animate().cancel();
             root.removeView(existing);
@@ -61,6 +77,8 @@ public final class GlassBanner {
         params.leftMargin = dp(activity, 20);
         params.rightMargin = dp(activity, 20);
         root.addView(banner, params);
+        // Above every bottom sheet and scrim, so it is never drawn dimmed underneath one
+        banner.setTranslationZ(dp(activity, 64));
 
         banner.setAlpha(0f);
         banner.setScaleX(0.92f);
@@ -74,6 +92,7 @@ public final class GlassBanner {
                 .translationY(0f)
                 .setDuration(280)
                 .setInterpolator(new OvershootInterpolator(1.1f))
+                .withLayer() // animate a cached GPU layer instead of redrawing the card every frame
                 .start();
 
         banner.setOnClickListener(v -> dismiss(root, banner));
@@ -91,6 +110,7 @@ public final class GlassBanner {
                 .translationY(-dp(banner.getContext(), 24))
                 .setDuration(200)
                 .setInterpolator(new AccelerateInterpolator(1.5f))
+                .withLayer()
                 .withEndAction(() -> root.removeView(banner))
                 .start();
     }

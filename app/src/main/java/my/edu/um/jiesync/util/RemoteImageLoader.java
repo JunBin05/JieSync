@@ -63,6 +63,18 @@ public final class RemoteImageLoader {
                             @Nullable String urlOrDataUri,
                             @NonNull ImageView target,
                             @DrawableRes int fallbackRes) {
+        load(context, urlOrDataUri, target, fallbackRes, null);
+    }
+
+    /**
+     * Same as {@link #load(Context, String, ImageView, int)}; onFailure runs on the main thread when the
+     * photo cannot be loaded (bad URL, 404, no read permission) and the view still shows that photo's slot.
+     */
+    public static void load(@NonNull Context context,
+                            @Nullable String urlOrDataUri,
+                            @NonNull ImageView target,
+                            @DrawableRes int fallbackRes,
+                            @Nullable Runnable onFailure) {
         if (urlOrDataUri == null || urlOrDataUri.trim().isEmpty()) {
             target.setTag(null);
             target.setImageResource(fallbackRes);
@@ -84,6 +96,7 @@ public final class RemoteImageLoader {
         final boolean isHttp = key.startsWith("http://") || key.startsWith("https://");
         final boolean isPhotoRef = PhotoStore.isRef(key);
         if (!isDataUri && !isHttp && !isPhotoRef) {
+            if (onFailure != null) onFailure.run();
             return;
         }
 
@@ -104,6 +117,11 @@ public final class RemoteImageLoader {
             }
 
             if (loaded == null) {
+                if (onFailure != null) {
+                    MAIN_HANDLER.post(() -> {
+                        if (key.equals(target.getTag())) onFailure.run();
+                    });
+                }
                 return;
             }
 

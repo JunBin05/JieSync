@@ -178,13 +178,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Scan a door QR code or pick Building, Block, Floor &amp; Cubicle"
+                    android:text="Scan the floor QR or pick Building, Block &amp; Floor"
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="12sp" />
 
-                <!-- Manual Picker Pills (Building / Block / Floor / Stall).
+                <!-- Manual Picker Pills (Building / Block / Floor). One QR per floor, so no cubicle pill.
                      KI-18: a wrapping Flow instead of a sideways-scrolling row, so at large font or
-                     display sizes the Cubicle pill moves to a second line instead of going off-screen. -->
+                     display sizes a pill moves to a second line instead of going off-screen. -->
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -193,7 +193,7 @@
                     <androidx.constraintlayout.helper.widget.Flow
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        app:constraint_referenced_ids="btn_pick_building,btn_pick_block,btn_pick_floor,btn_pick_stall"
+                        app:constraint_referenced_ids="btn_pick_building,btn_pick_block,btn_pick_floor"
                         app:flow_horizontalBias="0"
                         app:flow_horizontalGap="6dp"
                         app:flow_horizontalStyle="packed"
@@ -257,78 +257,7 @@
                         android:textSize="12sp"
                         app:cornerRadius="10dp" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_pick_stall"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="34dp"
-                        android:backgroundTint="@color/glass_track_fill"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="4dp"
-                        android:text="Cubicle ▾"
-                        android:textAllCaps="false"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="12sp"
-                        app:cornerRadius="10dp" />
                 </androidx.constraintlayout.widget.ConstraintLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Duplicate Cubicle Guard Card (shown when an open ticket exists for the selected stall) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/card_duplicate_guard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:visibility="gone"
-            app:cardBackgroundColor="@color/pill_amber_bg"
-            app:cardCornerRadius="18dp"
-            app:cardElevation="0dp"
-            app:strokeColor="@color/pill_amber_text"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Open Ticket Already Exists"
-                    android:textColor="@color/pill_amber_text"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tv_duplicate_ticket_info"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="JS-000000 • Issue already reported"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="12sp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_upvote_duplicate"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:minHeight="40dp"
-                    android:backgroundTint="@color/pill_amber_text"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="Upvote Active Ticket (+3 XP)"
-                    android:textAllCaps="false"
-                    android:textColor="@color/pure_white"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="12dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

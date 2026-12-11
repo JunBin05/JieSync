@@ -23,11 +23,36 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Floor QR stickers: https://<host>/door?zone=..&block=..&floor=.. A phone camera / Google Lens
+                 opens the link; with the site's assetlinks.json Android verifies it and opens the app
+                 straight on the Report screen with the location filled in. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="${doorLinkHost}" />
+                <data android:pathPrefix="/door" />
+            </intent-filter>
+            <!-- Older stickers and the web page's "Open in JieSync" button: jiesync://door?... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="door"
+                    android:scheme="jiesync" />
             </intent-filter>
         </activity>
 

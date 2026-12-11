@@ -91,6 +91,7 @@ import my.edu.um.jiesync.R;
 import my.edu.um.jiesync.data.DataManager;
 import my.edu.um.jiesync.data.Severity;
 import my.edu.um.jiesync.data.Ticket;
+import my.edu.um.jiesync.data.SampleTickets;
 import my.edu.um.jiesync.data.TicketRepository;
 import my.edu.um.jiesync.data.TicketRepositoryProvider;
 import my.edu.um.jiesync.data.TicketSorter;
@@ -187,6 +188,7 @@ public class OperationsQueueScreen extends Fragment
     private WebView webviewOpsMap;
     private MaterialButton[] mapFilterChips;
     private String opsMapCategory = "ALL";
+    private static final String[] OPS_MAP_CATEGORIES = {"ALL", "ISSUES", "ACADEMIC", "HOSTEL", "WATER"};
     private boolean opsMapInitialized = false;
     private boolean opsMapReady = false;
 
@@ -235,7 +237,7 @@ public class OperationsQueueScreen extends Fragment
 
         takePhotoLauncher = registerForActivityResult(new ActivityResultContracts.TakePicture(), saved -> {
             if (Boolean.TRUE.equals(saved) && cameraPhotoUri != null) {
-                uploadProofPhoto(cameraPhotoUri);
+                showProofReviewSheet(cameraPhotoUri);
             } else {
                 clearPendingProof();
             }
@@ -258,7 +260,7 @@ public class OperationsQueueScreen extends Fragment
         });
         pickPhotoLauncher = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
             if (uri != null) {
-                uploadProofPhoto(uri);
+                showProofReviewSheet(uri);
             } else {
                 clearPendingProof();
             }
@@ -357,6 +359,7 @@ public class OperationsQueueScreen extends Fragment
             }
         }
         styleStatusFilterChips();
+        applyRoleToFilterChips();
 
         // Embedded Operations Map Controls
         View btnRecenter = view.findViewById(R.id.btn_ops_map_recenter);
@@ -370,10 +373,12 @@ public class OperationsQueueScreen extends Fragment
         }
         MaterialButton mapAll = view.findViewById(R.id.chip_map_all);
         MaterialButton mapIssues = view.findViewById(R.id.chip_map_issues);
-        MaterialButton mapHostels = view.findViewById(R.id.chip_map_hostels);
         MaterialButton mapAcademic = view.findViewById(R.id.chip_map_academic);
-        mapFilterChips = new MaterialButton[]{mapAll, mapIssues, mapHostels, mapAcademic};
-        String[] mapCats = {"ALL", "ISSUES", "HOSTEL", "ACADEMIC"};
+        MaterialButton mapHostels = view.findViewById(R.id.chip_map_hostels);
+        MaterialButton mapWater = view.findViewById(R.id.chip_map_water);
+        // Same filters, in the same order, as the student Heatmap: All, Issues, Academic, Hostels, Water
+        mapFilterChips = new MaterialButton[]{mapAll, mapIssues, mapAcademic, mapHostels, mapWater};
+        String[] mapCats = OPS_MAP_CATEGORIES;
         for (int i = 0; i < mapFilterChips.length; i++) {
             final String cat = mapCats[i];
             MaterialButton b = mapFilterChips[i];
@@ -1188,9 +1193,7 @@ public class OperationsQueueScreen extends Fragment
         sheet.addView(tvTitle);
 
         TextView tvMeta = new TextView(requireContext());
-        tvMeta.setText(facility.getLocationTag() + " • "
-                + facility.getOperationalRestrooms() + "/" + facility.getTotalRestrooms()
-                + " operational (" + facility.getHealthPercentage() + "%)");
+        tvMeta.setText(facility.getLocationTag() + " • " + facility.getHealthPercentage() + "% operational");
         tvMeta.setTextColor(textSecondary);
         tvMeta.setTextSize(12.5f);
         tvMeta.setPadding(0, dp(3), 0, dp(14));
@@ -1258,12 +1261,13 @@ public class OperationsQueueScreen extends Fragment
                 LinearLayout actions = new LinearLayout(requireContext());
                 actions.setOrientation(LinearLayout.HORIZONTAL);
 
-                if (t.getStatus().canStaffAdvance()) {
+                OpsAction mapAction = OpsAction.forTicket(t, staffUid, isAdmin());
+                if (mapAction != null && mapAction.isEnabled()) {
                     MaterialButton btnAct = new MaterialButton(requireContext());
                     LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(0, dp(40), 1.3f);
                     aLp.setMarginEnd(dp(6));
                     btnAct.setLayoutParams(aLp);
-                    btnAct.setText(primaryLabelForStatus(t.getStatus()));
+                    btnAct.setText(mapAction.label);
                     btnAct.setAllCaps(false);
                     btnAct.setTextColor(Color.WHITE);
                     btnAct.setTextSize(12f);
@@ -1331,6 +1335,15 @@ public class OperationsQueueScreen extends Fragment
 
     // ---- FR4.1: Queue Rendering, Filtering & Sorting -----------------------------------------
 
+    /** The admin dispatches but never takes tickets, so the "Assigned to Me" chip is staff-only. */
+    private void applyRoleToFilterChips() {
+        if (statusFilterChips == null || statusFilterChips.length < 2 || statusFilterChips[1] == null) return;
+        statusFilterChips[1].setVisibility(isAdmin() ? View.GONE : View.VISIBLE);
+        if (isAdmin() && FILTER_MINE.equals(statusFilter)) {
+            selectStatusFilter(FILTER_ALL);
+        }
+    }
+
     private void selectStatusFilter(String filter) {
         statusFilter = filter;
         styleStatusFilterChips();
@@ -1360,7 +1373,7 @@ public class OperationsQueueScreen extends Fragment
 
     private void styleMapFilterChips() {
         if (mapFilterChips == null || !isAdded()) return;
-        String[] cats = {"ALL", "ISSUES", "HOSTEL", "ACADEMIC"};
+        String[] cats = OPS_MAP_CATEGORIES;
         int primary = resolveThemeColor(androidx.appcompat.R.attr.colorPrimary);
         int glassFill = ContextCompat.getColor(requireContext(), R.color.glass_pill_fill);
         int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
@@ -1467,27 +1480,26 @@ public class OperationsQueueScreen extends Fragment
 
     // ---- FR4.2: Status Updates & Proof Upload ------------------------------------------------
 
-    private String primaryLabelForStatus(TicketStatus status) {
-        switch (status) {
-            case REPORTED: return "Accept & Dispatch";
-            case DISPATCHED: return "Start Repair";
-            case IN_REPAIR:
-            default: return "Upload Proof & Complete";
-        }
-    }
-
     @Override
     public void onPrimaryAction(@NonNull Ticket ticket) {
         TicketStatus current = ticket.getStatus();
-        if (!current.canStaffAdvance()) return;
-        String assignedUid = ticket.getAssignedStaffUid();
-        if ((current == TicketStatus.DISPATCHED || current == TicketStatus.IN_REPAIR)
-                && !TextUtils.isEmpty(assignedUid)
-                && !assignedUid.equals(staffUid)
-                && !isAdmin()) {
-            toast("Ticket #" + ticket.getDisplayCode() + " is assigned to "
-                    + (!TextUtils.isEmpty(ticket.getAssignedStaffName()) ? ticket.getAssignedStaffName() : "another technician"));
-            return;
+        OpsAction action = OpsAction.forTicket(ticket, staffUid, isAdmin());
+        if (action == null) return;
+        switch (action.kind) {
+            case DISPATCH:
+            case REASSIGN:
+                showAssignStaffPicker(ticket);
+                return;
+            case NONE:
+                if (current == TicketStatus.REPORTED) {
+                    toast("Ticket #" + ticket.getDisplayCode() + " is waiting for the admin to dispatch it");
+                } else {
+                    toast("Ticket #" + ticket.getDisplayCode() + " is assigned to "
+                            + (!TextUtils.isEmpty(ticket.getAssignedStaffName()) ? ticket.getAssignedStaffName() : "another technician"));
+                }
+                return;
+            default:
+                break; // START_REPAIR / UPLOAD_PROOF: the assigned staff member continues below
         }
         if (current.requiresProofPhoto()) {
             chooseProofPhotoSource(ticket);
@@ -1521,6 +1533,95 @@ public class OperationsQueueScreen extends Fragment
             public void onFailure(@NonNull Exception error) {
                 adapter.setBusy(ticketId, false);
                 toast("Update failed: " + messageOf(error));
+            }
+        });
+    }
+
+    /**
+     * Admin: pick any Maintenance Staff account to dispatch (REPORTED) or reassign (DISPATCHED / IN_REPAIR)
+     * the ticket to. Staff are listed most available first, with their current active job count.
+     */
+    private void showAssignStaffPicker(@NonNull Ticket ticket) {
+        if (!isAdded() || !isAdmin()) return;
+        final TicketStatus expected = ticket.getStatus();
+        toast("Loading staff list…");
+        FirebaseFirestore.getInstance().collection("users")
+                .whereEqualTo("role", LoginScreen.ROLE_STAFF)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (!isAdded()) return;
+                    if (snapshot == null || snapshot.isEmpty()) {
+                        toast("No Maintenance Staff accounts yet. Set an account's role to STAFF in the Admin tab first.");
+                        return;
+                    }
+                    final List<String[]> staff = new ArrayList<>(); // {uid, name, label}
+                    final List<Integer> loads = new ArrayList<>();
+                    for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                        String uid = doc.getId();
+                        String name = doc.getString("fullName");
+                        if (name == null || name.trim().isEmpty()) name = "UM Staff";
+                        name = name.trim();
+                        String email = doc.getString("email");
+                        String handle = (email != null && email.contains("@")) ? email.substring(0, email.indexOf('@')) : "";
+                        int load = 0;
+                        for (Ticket t : latestTickets) {
+                            if (uid.equals(t.getAssignedStaffUid())
+                                    && (t.getStatus() == TicketStatus.DISPATCHED || t.getStatus() == TicketStatus.IN_REPAIR)) {
+                                load++;
+                            }
+                        }
+                        String label = name + (handle.isEmpty() ? "" : " (" + handle + ")")
+                                + " · " + (load == 0 ? "Available" : load + " active job" + (load == 1 ? "" : "s"));
+                        // keep the list sorted: most available first
+                        int pos = 0;
+                        while (pos < loads.size() && loads.get(pos) <= load) pos++;
+                        staff.add(pos, new String[]{uid, name, label});
+                        loads.add(pos, load);
+                    }
+
+                    String[] labels = new String[staff.size()];
+                    String currentLabel = null;
+                    for (int i = 0; i < staff.size(); i++) {
+                        labels[i] = staff.get(i)[2];
+                        if (staff.get(i)[0].equals(ticket.getAssignedStaffUid())) currentLabel = labels[i];
+                    }
+                    String title = expected == TicketStatus.REPORTED
+                            ? "Dispatch #" + ticket.getDisplayCode() + " to…"
+                            : "Reassign #" + ticket.getDisplayCode() + " to…";
+                    showLiquidPickerSheet(title, labels, currentLabel, "jiesync_ops_assign_picker", picked -> {
+                        for (String[] s : staff) {
+                            if (!s[2].equals(picked)) continue;
+                            if (s[0].equals(ticket.getAssignedStaffUid())) {
+                                toast(s[1] + " already has this ticket");
+                                return;
+                            }
+                            assignTicketTo(ticket, expected, s[0], s[1]);
+                            return;
+                        }
+                    });
+                })
+                .addOnFailureListener(e -> {
+                    if (isAdded()) toast("Couldn't load staff: " + messageOf(e));
+                });
+    }
+
+    private void assignTicketTo(@NonNull Ticket ticket, @NonNull TicketStatus expected,
+                                @NonNull String assigneeUid, @NonNull String assigneeName) {
+        String ticketId = ticket.getId();
+        adapter.setBusy(ticketId, true);
+        repository.assignToStaff(ticketId, expected, staffUid, assigneeUid, assigneeName, new TicketRepository.Callback() {
+            @Override
+            public void onSuccess() {
+                adapter.setBusy(ticketId, false);
+                toast(expected == TicketStatus.REPORTED
+                        ? "Ticket #" + ticket.getDisplayCode() + " dispatched to " + assigneeName
+                        : "Ticket #" + ticket.getDisplayCode() + " reassigned to " + assigneeName);
+            }
+
+            @Override
+            public void onFailure(@NonNull Exception error) {
+                adapter.setBusy(ticketId, false);
+                toast("Assign failed: " + messageOf(error));
             }
         });
     }
@@ -1647,11 +1748,186 @@ public class OperationsQueueScreen extends Fragment
         }
     }
 
-    private void uploadProofPhoto(@NonNull Uri photoUri) {
-        String ticketId = proofTicketId;
-        String contractorNote = pendingContractorNote;
-        clearPendingProof();
-        if (ticketId == null) return;
+    /**
+     * Step 2 of proof upload: the technician sees the photo, writes or edits the repair note, and only
+     * then taps Submit. Nothing is uploaded until Submit (the photo used to upload as soon as it was taken).
+     */
+    private void showProofReviewSheet(@NonNull Uri photoUri) {
+        final String ticketId = proofTicketId;
+        if (!isAdded() || getActivity() == null || ticketId == null) {
+            clearPendingProof();
+            return;
+        }
+        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+        if (contentRoot == null) return;
+
+        final String tag = "jiesync_ops_proof_review";
+        View existing = contentRoot.findViewWithTag(tag);
+        if (existing != null) contentRoot.removeView(existing);
+
+        Ticket ticket = null;
+        for (Ticket t : latestTickets) {
+            if (ticketId.equals(t.getId())) { ticket = t; break; }
+        }
+        final Ticket reviewTicket = ticket;
+
+        FrameLayout overlay = createBaseOverlay(tag, 30);
+        View scrim = createScrim();
+        overlay.addView(scrim);
+        LinearLayout sheet = createBottomSheetCard();
+        Runnable dismiss = () -> animateDismiss(contentRoot, overlay, scrim, sheet);
+        sheet.addView(createGrabHandle());
+
+        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
+        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
+
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("Review Repair Proof");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(18.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        sheet.addView(tvTitle);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText(reviewTicket != null
+                ? "Ticket #" + reviewTicket.getDisplayCode() + " • " + reviewTicket.getFullLocation()
+                : "Check the photo and describe the repair before submitting.");
+        tvSub.setTextColor(textSecondary);
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, dp(3), 0, dp(10));
+        sheet.addView(tvSub);
+
+        ScrollView scroll = new ScrollView(requireContext());
+        LinearLayout body = new LinearLayout(requireContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+
+        // Photo preview (decoded off the main thread)
+        MaterialCardView photoCard = new MaterialCardView(requireContext());
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
+        pcLp.bottomMargin = dp(12);
+        photoCard.setLayoutParams(pcLp);
+        photoCard.setRadius(dp(16));
+        photoCard.setCardElevation(0f);
+        ImageView ivPreview = new ImageView(requireContext());
+        ivPreview.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ivPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivPreview.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.slate_gray));
+        photoCard.addView(ivPreview);
+        body.addView(photoCard);
+        Context appContext = requireContext().getApplicationContext();
+        imageExecutor.execute(() -> {
+            Bitmap preview = decodePreview(appContext, photoUri, 1024);
+            mainHandler.post(() -> {
+                if (preview != null) ivPreview.setImageBitmap(preview);
+            });
+        });
+
+        TextInputLayout tilNote = new TextInputLayout(requireContext(), null,
+                com.google.android.material.R.style.Widget_Material3_TextInputLayout_OutlinedBox);
+        tilNote.setHint("What did you fix? (required)");
+        tilNote.setHelperText("e.g. Replaced flush valve & tested water flow");
+        tilNote.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextInputEditText etNote = new TextInputEditText(tilNote.getContext());
+        etNote.setTextColor(textPrimary);
+        etNote.setTextSize(13.5f);
+        etNote.setMinLines(2);
+        etNote.setMaxLines(5);
+        if (!TextUtils.isEmpty(pendingContractorNote)) etNote.setText(pendingContractorNote);
+        tilNote.addView(etNote);
+        body.addView(tilNote);
+
+        int maxScrollH = (int) (getResources().getDisplayMetrics().heightPixels * 0.5f);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.post(() -> {
+            if (scroll.getHeight() > maxScrollH) {
+                scroll.getLayoutParams().height = maxScrollH;
+                scroll.requestLayout();
+            }
+        });
+
+        MaterialButton btnSubmit = new MaterialButton(requireContext());
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        sLp.topMargin = dp(12);
+        btnSubmit.setLayoutParams(sLp);
+        btnSubmit.setText("Submit Proof");
+        btnSubmit.setAllCaps(false);
+        btnSubmit.setTextColor(Color.WHITE);
+        btnSubmit.setTextSize(14f);
+        btnSubmit.setTypeface(null, Typeface.BOLD);
+        btnSubmit.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
+        btnSubmit.setCornerRadius(dp(15));
+        btnSubmit.setOnClickListener(v -> {
+            String note = etNote.getText() != null ? etNote.getText().toString().trim() : "";
+            if (note.length() < 5) {
+                tilNote.setError("Please describe what you repaired");
+                etNote.requestFocus();
+                return;
+            }
+            tilNote.setError(null);
+            dismiss.run();
+            clearPendingProof();
+            uploadProofPhoto(photoUri, ticketId, note);
+        });
+        sheet.addView(btnSubmit);
+
+        MaterialButton btnRetake = new MaterialButton(requireContext(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        rLp.topMargin = dp(6);
+        btnRetake.setLayoutParams(rLp);
+        btnRetake.setText("Change Photo");
+        btnRetake.setAllCaps(false);
+        btnRetake.setTextColor(textPrimary);
+        btnRetake.setTextSize(13.5f);
+        btnRetake.setTypeface(null, Typeface.BOLD);
+        btnRetake.setCornerRadius(dp(14));
+        btnRetake.setOnClickListener(v -> {
+            pendingContractorNote = etNote.getText() != null ? etNote.getText().toString().trim() : "";
+            dismiss.run();
+            if (reviewTicket != null) {
+                chooseProofPhotoSource(reviewTicket);
+            } else {
+                clearPendingProof();
+            }
+        });
+        sheet.addView(btnRetake);
+
+        Runnable cancel = () -> {
+            dismiss.run();
+            clearPendingProof();
+            toast("Proof not submitted");
+        };
+        sheet.addView(createCloseSheetButton("Cancel", cancel));
+        scrim.setOnClickListener(v -> cancel.run());
+        overlay.addView(sheet);
+        contentRoot.addView(overlay);
+        animateReveal(scrim, sheet);
+    }
+
+    @Nullable
+    private static Bitmap decodePreview(@NonNull Context context, @NonNull Uri uri, int maxSide) {
+        try {
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+                android.graphics.BitmapFactory.decodeStream(in, null, bounds);
+            }
+            int sample = 1;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2;
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+                return android.graphics.BitmapFactory.decodeStream(in, null, opts);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void uploadProofPhoto(@NonNull Uri photoUri, @NonNull String ticketId, @NonNull String contractorNote) {
 
         adapter.setBusy(ticketId, true);
         toast("Uploading repair proof photo...");
@@ -2021,12 +2297,9 @@ public class OperationsQueueScreen extends Fragment
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
 
         // Direct Primary Action CTA inside Details Sheet (respecting ownership lock)
-        if (t.getStatus().canStaffAdvance()) {
-            String assignedUid = t.getAssignedStaffUid();
-            boolean lockedByOther = (t.getStatus() == TicketStatus.DISPATCHED || t.getStatus() == TicketStatus.IN_REPAIR)
-                    && !TextUtils.isEmpty(assignedUid)
-                    && !assignedUid.equals(staffUid)
-                    && !isAdmin();
+        OpsAction sheetAction = OpsAction.forTicket(t, staffUid, isAdmin());
+        if (sheetAction != null) {
+            boolean lockedByOther = !sheetAction.isEnabled();
 
             MaterialButton btnAdvance = new MaterialButton(requireContext());
             LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
@@ -2038,18 +2311,15 @@ public class OperationsQueueScreen extends Fragment
             btnAdvance.setTypeface(null, Typeface.BOLD);
             btnAdvance.setCornerRadius(dp(15));
             if (lockedByOther) {
-                String name = t.getAssignedStaffName();
-                String shortN = !TextUtils.isEmpty(name) && name.trim().contains(" ")
-                        ? name.trim().substring(0, name.trim().indexOf(' '))
-                        : (!TextUtils.isEmpty(name) ? name.trim() : "staff");
-                btnAdvance.setText("Assigned to " + shortN);
+                btnAdvance.setText(sheetAction.label);
                 btnAdvance.setEnabled(false);
                 btnAdvance.setAlpha(0.55f);
                 btnAdvance.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.slate_gray)));
             } else {
-                btnAdvance.setText(primaryLabelForStatus(t.getStatus()));
+                btnAdvance.setText(sheetAction.label);
+                boolean blue = sheetAction.kind == OpsAction.Kind.START_REPAIR || sheetAction.kind == OpsAction.Kind.REASSIGN;
                 btnAdvance.setBackgroundTintList(ColorStateList.valueOf(
-                        t.getStatus() == TicketStatus.DISPATCHED ? BrandColors.primaryFill(requireContext()) : BrandColors.successFill(requireContext())));
+                        blue ? BrandColors.primaryFill(requireContext()) : BrandColors.successFill(requireContext())));
                 btnAdvance.setOnClickListener(v -> {
                     dismiss.run();
                     onPrimaryAction(t);
@@ -2251,7 +2521,7 @@ public class OperationsQueueScreen extends Fragment
         RemoteImageLoader.load(requireContext(), photoRef, iv, R.drawable.bg_before_leak_art);
     }
 
-    // ---- Entrance-Only Door QR Sticker Generator Sheet ---------------------------------------
+    // ---- One-Per-Floor Door QR Sticker Generator Sheet ---------------------------------------
 
     private void showDoorQrGeneratorSheet() {
         if (!isAdded() || getActivity() == null) return;
@@ -2262,9 +2532,8 @@ public class OperationsQueueScreen extends Fragment
         View existing = contentRoot.findViewWithTag(tag);
         if (existing != null) contentRoot.removeView(existing);
 
-        // [3] = cubicle; ENTRANCE_ONLY makes an entrance sticker (resident then picks the cubicle)
-        final String entranceOnly = "Entrance (any cubicle)";
-        final String[] selected = {"KK10", "Block B", "Ground Floor", entranceOnly};
+        // One sticker per floor: Building, Block, Floor (no per-cubicle stickers)
+        final String[] selected = {"KK10", "Block B", "Ground Floor"};
         final Bitmap[] currentSticker = {null};
 
         FrameLayout overlay = createBaseOverlay(tag, 26);
@@ -2288,7 +2557,7 @@ public class OperationsQueueScreen extends Fragment
         sheet.addView(tvTitle);
 
         TextView tvSub = new TextView(requireContext());
-        tvSub.setText("Entrance sticker: scanning fills Building, Block & Floor. Cubicle sticker: also fills the cubicle, so residents only take a photo and submit.");
+        tvSub.setText("One sticker per floor: scanning fills Building, Block & Floor, so residents only take a photo and submit.");
         tvSub.setTextColor(textSecondary);
         tvSub.setTextSize(12f);
         tvSub.setPadding(0, dp(3), 0, dp(12));
@@ -2320,11 +2589,6 @@ public class OperationsQueueScreen extends Fragment
         row1.addView(btnFloor, c3);
         body.addView(row1);
 
-        MaterialButton btnStall = createQrPickerChip(selected[3], pillBlueBg, primary);
-        LinearLayout.LayoutParams c4 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-        c4.topMargin = dp(6);
-        body.addView(btnStall, c4);
-
         MaterialCardView qrCard = new MaterialCardView(requireContext());
         LinearLayout.LayoutParams qrCardLp = new LinearLayout.LayoutParams(dp(220), dp(264));
         qrCardLp.topMargin = dp(12);
@@ -2353,14 +2617,12 @@ public class OperationsQueueScreen extends Fragment
             btnBuilding.setText(selected[0] + " ▾");
             btnBlock.setText(selected[1] + " ▾");
             btnFloor.setText(selected[2] + " ▾");
-            btnStall.setText(selected[3] + " ▾");
-            String stallOrNull = entranceOnly.equals(selected[3]) ? null : selected[3];
-            Bitmap sticker = DoorQrCodec.renderDoorSticker(selected[0], selected[1], selected[2], stallOrNull);
+            Bitmap sticker = DoorQrCodec.renderDoorSticker(selected[0], selected[1], selected[2], null);
             if (sticker != null) {
                 currentSticker[0] = sticker;
                 ivQr.setImageBitmap(sticker);
             }
-            tvPayload.setText(DoorQrCodec.encodePayload(selected[0], selected[1], selected[2], stallOrNull));
+            tvPayload.setText(DoorQrCodec.encodePayload(selected[0], selected[1], selected[2], null));
         };
         refreshQr.run();
 
@@ -2387,14 +2649,6 @@ public class OperationsQueueScreen extends Fragment
                     selected[2] = val;
                     refreshQr.run();
                 }));
-        String[] stallOptions = new String[ReportIncidentScreen.CUBICLES.length + 1];
-        stallOptions[0] = entranceOnly;
-        System.arraycopy(ReportIncidentScreen.CUBICLES, 0, stallOptions, 1, ReportIncidentScreen.CUBICLES.length);
-        btnStall.setOnClickListener(v -> showLiquidPickerSheet("Sticker for",
-                stallOptions, selected[3], "jiesync_ops_option_picker", val -> {
-                    selected[3] = val;
-                    refreshQr.run();
-                }));
 
         int maxScrollH = Math.min(dp(370), (int) (getResources().getDisplayMetrics().heightPixels * 0.50f));
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
@@ -2410,8 +2664,7 @@ public class OperationsQueueScreen extends Fragment
         btnShare.setTypeface(null, Typeface.BOLD);
         btnShare.setBackgroundTintList(ColorStateList.valueOf(BrandColors.successFill(requireContext())));
         btnShare.setCornerRadius(dp(15));
-        btnShare.setOnClickListener(v -> shareQrSticker(currentSticker[0], selected[0], selected[1],
-                entranceOnly.equals(selected[3]) ? selected[2] : selected[2] + "_" + selected[3]));
+        btnShare.setOnClickListener(v -> shareQrSticker(currentSticker[0], selected[0], selected[1], selected[2]));
         sheet.addView(btnShare);
 
         sheet.addView(createCloseSheetButton("Close", dismiss));
@@ -2570,7 +2823,7 @@ public class OperationsQueueScreen extends Fragment
                             : ContextCompat.getColor(requireContext(), R.color.emergency_red));
                     addMetaRow(sdgInner,
                             f.getLocationTag(),
-                            health + "% (" + f.getOperationalRestrooms() + "/" + f.getTotalRestrooms() + " ok)",
+                            health + "% operational",
                             textSecondary,
                             hColor);
                 }
@@ -3042,6 +3295,7 @@ public class OperationsQueueScreen extends Fragment
         if (ivShift != null) {
             ivShift.setImageResource(isAdmin() ? R.drawable.ic_nav_admin : R.drawable.ic_nav_shift);
         }
+        applyRoleToFilterChips();
         if (tvOpsRoleBadge == null) return;
         if (isAdmin()) {
             tvOpsRoleBadge.setText("UM System Admin • " + staffName);
@@ -3053,19 +3307,44 @@ public class OperationsQueueScreen extends Fragment
     private void addSampleTickets() {
         btnAddSamples.setEnabled(false);
         String reporter = staffUid.isEmpty() ? "demo-student" : staffUid;
-        repository.addSampleTickets(reporter, new TicketRepository.Callback() {
-            @Override
-            public void onSuccess() {
-                if (btnAddSamples != null) btnAddSamples.setEnabled(true);
-                toast("Sample tickets added");
+        Context appCtx = requireContext().getApplicationContext();
+        // Read the sample fault photos off the main thread, then write the tickets with them
+        imageExecutor.execute(() -> {
+            List<byte[]> photos = new ArrayList<>();
+            for (String asset : SampleTickets.FIRESTORE_SAMPLE_PHOTOS) {
+                photos.add(readAssetBytes(appCtx, asset));
             }
+            mainHandler.post(() -> {
+                if (!isAdded()) return;
+                repository.addSampleTickets(reporter, photos, new TicketRepository.Callback() {
+                    @Override
+                    public void onSuccess() {
+                        if (btnAddSamples != null) btnAddSamples.setEnabled(true);
+                        toast("3 sample tickets added");
+                    }
 
-            @Override
-            public void onFailure(@NonNull Exception error) {
-                if (btnAddSamples != null) btnAddSamples.setEnabled(true);
-                toast("Couldn't add sample tickets: " + messageOf(error));
-            }
+                    @Override
+                    public void onFailure(@NonNull Exception error) {
+                        if (btnAddSamples != null) btnAddSamples.setEnabled(true);
+                        toast("Couldn't add sample tickets: " + messageOf(error));
+                    }
+                });
+            });
         });
+    }
+
+    /** Bytes of an asset file, or an empty array if it is missing (sample photos ship in debug builds only). */
+    @NonNull
+    private static byte[] readAssetBytes(@NonNull Context ctx, @NonNull String path) {
+        try (InputStream is = ctx.getAssets().open(path);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } catch (IOException e) {
+            return new byte[0];
+        }
     }
 
     private boolean isDebugBuild() {

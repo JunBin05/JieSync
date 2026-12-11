@@ -1,12 +1,16 @@
 package my.edu.um.jiesync.ai;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
@@ -17,6 +21,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.google.android.gms.tasks.Tasks;
+import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GetTokenResult;
@@ -31,6 +36,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -43,7 +49,7 @@ import my.edu.um.jiesync.util.ImageCompressor;
 /**
  * Module 3 (FR3.1 - FR3.3): AI Computer Vision & Urgency Triage Service.
  *
- * Uses live Gemini 2.5 Flash Vision API (when GEMINI_API_KEY is configured in local.properties)
+ * Uses live Gemini Vision (GEMINI_MODELS, newest first) (when GEMINI_API_KEY is configured in local.properties)
  * to inspect the captured restroom photo and determine issue category, severity, urgency score,
  * SLA target, routing rationale, and concise maintenance notes. Falls back seamlessly to an
  * on-device Bitmap pixel analyzer when offline or when using demo sample artwork.
@@ -51,9 +57,27 @@ import my.edu.um.jiesync.util.ImageCompressor;
 public final class AiTriageService {
 
     private static final String TAG = "AiTriageService";
-    private static final String CLOUD_PROXY_URL = "https://asia-southeast1-um-jiesync.cloudfunctions.net/triageRestroomPhoto";
+    /**
+     * The triage Cloud Function of the Firebase project this build uses (from google-services.json),
+     * so the user's ID token is only ever sent to our own project.
+     */
+    @Nullable
+    private static String cloudProxyUrl() {
+        try {
+            String projectId = FirebaseApp.getInstance().getOptions().getProjectId();
+            if (projectId == null || projectId.isEmpty()) return null;
+            return "https://asia-southeast1-" + projectId + ".cloudfunctions.net/triageRestroomPhoto";
+        } catch (IllegalStateException e) {
+            return null; // Firebase not initialised
+        }
+    }
     static final String OFFLINE_ENGINE_LABEL = "On-device estimate (photo not verified)";
     static final int OFFLINE_MAX_CONFIDENCE = 60;
+    /**
+     * Tried in order. Google retires model names for new keys (gemini-2.5-flash returns 404 "no longer
+     * available to new users"), so a retired or failing model falls through to the next one.
+     */
+    static final String[] GEMINI_MODELS = {"gemini-3.5-flash", "gemini-3.5-flash-lite"};
     private static volatile boolean cloudProxyUnavailableThisSession = false;
     /** Set when Google rejects the configured key, so later photos skip straight to the fallback. */
     private static volatile boolean geminiKeyRejectedThisSession = false;
@@ -150,8 +174,10 @@ public final class AiTriageService {
                     }
                     if (result == null) {
                         String apiKey = BuildConfig.GEMINI_API_KEY != null ? BuildConfig.GEMINI_API_KEY.trim() : "";
-                        if (!apiKey.isEmpty() && !geminiKeyRejectedThisSession) {
-                            result = tryGeminiVisionCloud(base64, apiKey, loc, notes);
+                        for (String model : GEMINI_MODELS) {
+                            if (apiKey.isEmpty() || geminiKeyRejectedThisSession) break;
+                            result = tryGeminiVisionCloud(appCtx, base64, apiKey, model, loc, notes);
+                            if (result != null) break;
                         }
                     }
                 }
@@ -186,7 +212,9 @@ public final class AiTriageService {
     private static AiTriageResult tryCloudFunctionProxy(String base64, String idToken, String loc, String userNotes) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(CLOUD_PROXY_URL).openConnection();
+            String proxyUrl = cloudProxyUrl();
+            if (proxyUrl == null) return null;
+            conn = (HttpURLConnection) new URL(proxyUrl).openConnection();
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             conn.setRequestProperty("Authorization", "Bearer " + idToken);
@@ -233,14 +261,47 @@ public final class AiTriageService {
         }
     }
 
+    /** SHA-1 of this APK's signing certificate, upper-case hex without colons, or null. */
     @Nullable
-    private static AiTriageResult tryGeminiVisionCloud(String base64, String apiKey, String loc, String userNotes) {
+    @SuppressWarnings("deprecation")
+    private static String signingCertSha1(Context ctx) {
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Signature[] sigs;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo pi = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+                sigs = pi.signingInfo != null ? pi.signingInfo.getApkContentsSigners() : null;
+            } else {
+                PackageInfo pi = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNATURES);
+                sigs = pi.signatures;
+            }
+            if (sigs == null || sigs.length == 0) return null;
+            byte[] digest = MessageDigest.getInstance("SHA-1").digest(sigs[0].toByteArray());
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) sb.append(String.format(Locale.ROOT, "%02X", b));
+            return sb.toString();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not read signing certificate: " + e.getMessage());
+            return null;
+        }
+    }
+
+    @Nullable
+    private static AiTriageResult tryGeminiVisionCloud(Context ctx, String base64, String apiKey, String model,
+                                                       String loc, String userNotes) {
         HttpURLConnection conn = null;
         try {
-            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey;
+            // The key goes in a header, not the URL, so it never shows up in logged or cached URLs
+            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
             conn = (HttpURLConnection) new URL(endpoint).openConnection();
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("x-goog-api-key", apiKey);
+            // App identity headers: they let the key be restricted to this app (package + signing SHA-1)
+            // in Google Cloud Console, so a key pulled out of the APK does not work anywhere else
+            conn.setRequestProperty("X-Android-Package", ctx.getPackageName());
+            String certSha1 = signingCertSha1(ctx);
+            if (certSha1 != null) conn.setRequestProperty("X-Android-Cert", certSha1);
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setDoOutput(true);
@@ -274,8 +335,11 @@ public final class AiTriageService {
                     .put(new JSONObject().put("inlineData", inlineData));
             JSONObject generationConfig = new JSONObject()
                     .put("responseMimeType", "application/json")
-                    .put("temperature", 0.2)
-                    .put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
+                    .put("temperature", 0.2);
+            if (!model.contains("lite")) {
+                // Faster answers; the Flash-Lite models reject thinkingBudget with HTTP 400
+                generationConfig.put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
+            }
             JSONObject body = new JSONObject()
                     .put("contents", new JSONArray().put(new JSONObject().put("parts", parts)))
                     .put("generationConfig", generationConfig);
@@ -285,15 +349,19 @@ public final class AiTriageService {
             }
 
             int code = conn.getResponseCode();
-            if (code == 400 || code == 401 || code == 403) {
-                // KI-01: an invalid or restricted key fails the same way every time
-                geminiKeyRejectedThisSession = true;
-                Log.e(TAG, "Gemini rejected GEMINI_API_KEY (HTTP " + code + "). Put a valid Google AI Studio key "
-                        + "(starts with AIza) in local.properties and rebuild. Using the on-device estimate.");
-                return null;
-            }
             if (code < 200 || code >= 300) {
-                Log.w(TAG, "Gemini Vision HTTP " + code + ", falling back to on-device CV");
+                String err = readErrorBody(conn);
+                boolean keyProblem = code == 401 || code == 403
+                        || (code == 400 && err.toLowerCase(Locale.ROOT).contains("api key"));
+                if (keyProblem) {
+                    // KI-01: an invalid or restricted key fails the same way every time
+                    geminiKeyRejectedThisSession = true;
+                    Log.e(TAG, "Gemini rejected GEMINI_API_KEY (HTTP " + code + "). Put a valid Google AI Studio key "
+                            + "in local.properties and rebuild. Using the on-device estimate.");
+                } else {
+                    // e.g. 404 model retired, 400 unsupported option, 429 quota: try the next model
+                    Log.w(TAG, "Gemini " + model + " HTTP " + code + ": " + err);
+                }
                 return null;
             }
 
@@ -304,25 +372,56 @@ public final class AiTriageService {
             }
 
             JSONObject resp = new JSONObject(sb.toString());
-            String rawText = resp.getJSONArray("candidates")
+            // Newer models can return several parts (e.g. a thought part first): keep the answer text only
+            JSONArray respParts = resp.getJSONArray("candidates")
                     .getJSONObject(0)
                     .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-                    .trim();
+                    .getJSONArray("parts");
+            StringBuilder answer = new StringBuilder();
+            for (int i = 0; i < respParts.length(); i++) {
+                JSONObject p = respParts.getJSONObject(i);
+                if (!p.optBoolean("thought", false)) answer.append(p.optString("text", ""));
+            }
+            String rawText = answer.toString().trim();
 
             if (rawText.startsWith("```")) {
                 rawText = rawText.replaceAll("^```(?:json)?", "").replaceAll("```$", "").trim();
             }
 
             JSONObject parsed = new JSONObject(rawText);
-            return parseVisionJsonResult(parsed, loc, "Gemini 2.5 Flash Vision");
+            return parseVisionJsonResult(parsed, loc, engineLabelFor(model));
         } catch (Exception e) {
-            Log.w(TAG, "Gemini Vision call failed, using on-device CV fallback: " + e.getMessage());
+            Log.w(TAG, "Gemini " + model + " call failed: " + e.getMessage());
             return null;
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** "gemini-3.5-flash-lite" -> "Gemini 3.5 Flash Lite Vision", shown on the result card and ticket. */
+    @NonNull
+    static String engineLabelFor(@NonNull String model) {
+        StringBuilder sb = new StringBuilder();
+        for (String w : model.split("-")) {
+            if (w.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return sb.append(" Vision").toString();
+    }
+
+    @NonNull
+    private static String readErrorBody(@NonNull HttpURLConnection conn) {
+        try (InputStream es = conn.getErrorStream()) {
+            if (es == null) return "";
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(es, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null && sb.length() < 600) sb.append(line);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
         }
     }
 

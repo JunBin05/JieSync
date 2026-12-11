@@ -37,6 +37,8 @@ import my.edu.um.jiesync.ui.ProfileLeaderboardScreen;
 import my.edu.um.jiesync.ui.ReportIncidentScreen;
 import my.edu.um.jiesync.ui.ReportTrackerSheet;
 import my.edu.um.jiesync.ui.VerifyFixScreen;
+import my.edu.um.jiesync.ui.GlassBanner;
+import my.edu.um.jiesync.util.DoorQrCodec;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -48,6 +50,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean suppressNavSelection = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private String pendingDeepLinkTicketId;
+    /** A floor QR scanned with the phone camera, waiting until a student is signed in. */
+    @Nullable private DoorQrCodec.ParsedDoorQr pendingDoorQr;
     private DataManager.OnDataChangeListener deepLinkDataListener;
     private Runnable deepLinkTimeoutRunnable;
 
@@ -166,6 +170,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (savedInstanceState == null) {
             extractDeepLinkTicketId(getIntent());
+            extractDoorQr(getIntent());
             FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
             SharedPreferences prefs = getSharedPreferences(LoginScreen.PREFS_NAME, Context.MODE_PRIVATE);
             String cachedRole = prefs.getString(LoginScreen.KEY_ROLE, "");
@@ -178,7 +183,13 @@ public class MainActivity extends AppCompatActivity {
                 DataManager.getInstance().ensureListening(this);
                 boolean isOps = LoginScreen.ROLE_STAFF.equalsIgnoreCase(cachedRole)
                         || LoginScreen.ROLE_ADMIN.equalsIgnoreCase(cachedRole);
-                loadFragment(isOps ? new OperationsQueueScreen() : new HeatmapScreen(), false);
+                if (!isOps && pendingDoorQr != null) {
+                    DoorQrCodec.ParsedDoorQr door = pendingDoorQr;
+                    pendingDoorQr = null;
+                    loadFragment(ReportIncidentScreen.newInstanceForDoor(door.building, door.block, door.floor), false);
+                } else {
+                    loadFragment(isOps ? new OperationsQueueScreen() : new HeatmapScreen(), false);
+                }
             } else {
                 loadFragment(new LoginScreen(), false);
             }
@@ -217,6 +228,37 @@ public class MainActivity extends AppCompatActivity {
         setIntent(intent);
         extractDeepLinkTicketId(intent);
         consumePendingDeepLinkIfReady();
+        extractDoorQr(intent);
+        consumePendingDoorQrIfReady();
+    }
+
+    /** Remembers a floor QR link (https://<host>/door?... or jiesync://door?...) opened outside the app. */
+    private void extractDoorQr(@Nullable Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return;
+        String scheme = intent.getData().getScheme();
+        if (!DoorQrCodec.SCHEME.equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)
+                && !"http".equalsIgnoreCase(scheme)) return;
+        DoorQrCodec.ParsedDoorQr parsed = DoorQrCodec.parse(intent.getData().toString());
+        if (parsed != null) pendingDoorQr = parsed;
+        intent.setData(null); // handle each scan once, not again on rotation / re-delivery
+    }
+
+    /** Opens the Report screen for a scanned floor QR once a student is signed in. */
+    private void consumePendingDoorQrIfReady() {
+        if (pendingDoorQr == null) return;
+        Fragment current = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+        if (current == null || current instanceof LoginScreen) {
+            return; // signed out: keep it until they sign in
+        }
+        DoorQrCodec.ParsedDoorQr door = pendingDoorQr;
+        pendingDoorQr = null;
+        String role = LoginScreen.getCurrentUserRole(this);
+        if (!LoginScreen.ROLE_STUDENT.equalsIgnoreCase(role)) {
+            GlassBanner.show(this, "Floor QR " + door.building + " • " + door.block + " • " + door.floor
+                    + " is for residents' reports");
+            return;
+        }
+        switchTopLevelTab(ReportIncidentScreen.newInstanceForDoor(door.building, door.block, door.floor));
     }
 
     @Override
@@ -329,6 +371,10 @@ public class MainActivity extends AppCompatActivity {
         updateChromeForFragment(fragment);
         if (pendingDeepLinkTicketId != null && fragment instanceof HeatmapScreen) {
             mainHandler.post(this::consumePendingDeepLinkIfReady);
+        }
+        // e.g. right after sign-in, which loads the Heatmap / Operations screen
+        if (pendingDoorQr != null && !(fragment instanceof LoginScreen)) {
+            mainHandler.post(this::consumePendingDoorQrIfReady);
         }
     }
 

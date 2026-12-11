@@ -61,6 +61,9 @@ import com.journeyapps.barcodescanner.ScanOptions;
 public class ReportIncidentScreen extends Fragment {
 
     private static final String ARG_PRESELECTED_BUILDING = "preselected_building";
+    private static final String ARG_DOOR_BUILDING = "door_building";
+    private static final String ARG_DOOR_BLOCK = "door_block";
+    private static final String ARG_DOOR_FLOOR = "door_floor";
     private static final String PREFS_LOCATION = "jiesync_report_location_prefs";
     private static final String KEY_LAST_BLOCK_PREFIX = "last_block_";
     private static final String KEY_LAST_FLOOR_PREFIX = "last_floor_";
@@ -71,11 +74,6 @@ public class ReportIncidentScreen extends Fragment {
     public static final String[] BUILDINGS = CampusDirectory.getReportableBuildingNames();
     public static final String[] BLOCKS = {"Block A", "Block B", "Block C", "Block D", "Block E", "Main Wing", "East Wing", "West Wing"};
     public static final String[] FLOORS = {"Ground Floor", "Level 1", "Level 2", "Level 3", "Level 4"};
-    public static final String[] CUBICLES = {
-            "Male Cubicle 1", "Male Cubicle 2", "Male Cubicle 3",
-            "Female Cubicle 1", "Female Cubicle 2", "Female Cubicle 3",
-            "OKU Restroom", "Washbasin / Sink Area", "Water Dispenser Unit"
-    };
 
     public static ReportIncidentScreen newInstance(@Nullable String preselectedBuilding) {
         ReportIncidentScreen fragment = new ReportIncidentScreen();
@@ -84,6 +82,18 @@ public class ReportIncidentScreen extends Fragment {
             args.putString(ARG_PRESELECTED_BUILDING, preselectedBuilding.trim());
             fragment.setArguments(args);
         }
+        return fragment;
+    }
+
+    /** Opened from a floor QR scanned with the phone camera: the whole location is already known. */
+    public static ReportIncidentScreen newInstanceForDoor(@NonNull String building, @NonNull String block,
+                                                          @NonNull String floor) {
+        ReportIncidentScreen fragment = new ReportIncidentScreen();
+        Bundle args = new Bundle();
+        args.putString(ARG_DOOR_BUILDING, building);
+        args.putString(ARG_DOOR_BLOCK, block);
+        args.putString(ARG_DOOR_FLOOR, floor);
+        fragment.setArguments(args);
         return fragment;
     }
 
@@ -154,14 +164,13 @@ public class ReportIncidentScreen extends Fragment {
                 selectedBuilding = parsed.building;
                 selectedBlock = parsed.block;
                 selectedFloor = parsed.floor;
-                // KI-05: a cubicle sticker fills the cubicle too; an entrance sticker leaves it for the student
-                selectedStall = parsed.hasStall() ? parsed.stall : null;
+                // One QR per floor: Building, Block & Floor is the whole location (old cubicle stickers' stall is ignored)
+                selectedStall = null;
                 saveLastLocationPart(selectedBuilding, KEY_LAST_BLOCK_PREFIX, selectedBlock);
                 saveLastLocationPart(selectedBuilding, KEY_LAST_FLOOR_PREFIX, selectedFloor);
                 updateLocationViews(true);
-                GlassBanner.show(getActivity(), parsed.hasStall()
-                        ? "QR Scanned (" + parsed.getDisplaySummary() + ") • Now take a photo"
-                        : "Door QR Scanned (" + parsed.getDisplaySummary() + ") • Now pick Cubicle / Sink");
+                GlassBanner.show(getActivity(), "QR Scanned (" + selectedBuilding + " • " + selectedBlock
+                        + " • " + selectedFloor + ") • Now take a photo");
             });
 
     private String lastAiConfidenceLabel = "";
@@ -173,11 +182,8 @@ public class ReportIncidentScreen extends Fragment {
     private TextView tvLocationSource;
     private TextView tvFacilityName;
     private TextView tvFacilityDetail;
-    private MaterialButton btnPickBuilding, btnPickBlock, btnPickFloor, btnPickStall;
+    private MaterialButton btnPickBuilding, btnPickBlock, btnPickFloor;
 
-    private View cardDuplicateGuard;
-    private TextView tvDuplicateTicketInfo;
-    private MaterialButton btnUpvoteDuplicate;
 
     private ImageView ivIncidentPhoto;
     private View containerCameraPrompt;
@@ -224,11 +230,7 @@ public class ReportIncidentScreen extends Fragment {
         btnPickBuilding = view.findViewById(R.id.btn_pick_building);
         btnPickBlock = view.findViewById(R.id.btn_pick_block);
         btnPickFloor = view.findViewById(R.id.btn_pick_floor);
-        btnPickStall = view.findViewById(R.id.btn_pick_stall);
         View btnScanQr = view.findViewById(R.id.btn_scan_qr);
-        cardDuplicateGuard = view.findViewById(R.id.card_duplicate_guard);
-        tvDuplicateTicketInfo = view.findViewById(R.id.tv_duplicate_ticket_info);
-        btnUpvoteDuplicate = view.findViewById(R.id.btn_upvote_duplicate);
 
         View cardPhoto = view.findViewById(R.id.card_photo_viewport);
         ivIncidentPhoto = view.findViewById(R.id.iv_incident_photo);
@@ -299,12 +301,6 @@ public class ReportIncidentScreen extends Fragment {
             btnPickFloor.setOnClickListener(v -> showLocationPicker("Select Floor", CampusDirectory.getFloorsFor(selectedBuilding), selectedFloor, val -> {
                 selectedFloor = val;
                 saveLastLocationPart(selectedBuilding, KEY_LAST_FLOOR_PREFIX, val);
-                updateLocationViews(false);
-            }));
-        }
-        if (btnPickStall != null) {
-            btnPickStall.setOnClickListener(v -> showLocationPicker("Select Cubicle / Fixture", CUBICLES, selectedStall, val -> {
-                selectedStall = val;
                 updateLocationViews(false);
             }));
         }
@@ -404,53 +400,43 @@ public class ReportIncidentScreen extends Fragment {
                 selectedBuilding = CampusDirectory.tagToBuildingName(pre);
             }
         }
-        if (selectedBuilding == null) {
-            UserProfile currentUser = DataManager.getInstance().getCurrentUser();
-            if (currentUser != null && currentUser.getDefaultZone() != null
-                    && !currentUser.getDefaultZone().trim().isEmpty()) {
-                String mapped = CampusDirectory.tagToBuildingName(currentUser.getDefaultZone());
-                if (!mapped.isEmpty()) {
-                    selectedBuilding = mapped;
-                }
-            }
-        }
-        if (selectedBuilding != null) {
+        // Nothing is pre-chosen on entry: the student scans the floor QR or picks Building, Block & Floor.
+        // Only a building passed in explicitly (e.g. from a Heatmap facility) is kept, without a remembered block/floor.
+        if (selectedBuilding != null && CampusDirectory.isWaterDispenser(selectedBuilding)) {
             applyBuildingDefaults(selectedBuilding, false);
         }
 
-        updateLocationViews(false);
+        // Same result as scanning the floor QR inside the app
+        boolean fromDoorQr = false;
+        if (getArguments() != null && getArguments().getString(ARG_DOOR_BUILDING) != null && selectedBuilding == null) {
+            selectedBuilding = getArguments().getString(ARG_DOOR_BUILDING);
+            selectedBlock = getArguments().getString(ARG_DOOR_BLOCK);
+            selectedFloor = getArguments().getString(ARG_DOOR_FLOOR);
+            selectedStall = null;
+            saveLastLocationPart(selectedBuilding, KEY_LAST_BLOCK_PREFIX, selectedBlock);
+            saveLastLocationPart(selectedBuilding, KEY_LAST_FLOOR_PREFIX, selectedFloor);
+            fromDoorQr = true;
+            GlassBanner.show(getActivity(), "QR Scanned (" + selectedBuilding + " • " + selectedBlock
+                    + " • " + selectedFloor + ") • Now take a photo");
+        }
+
+        updateLocationViews(fromDoorQr);
         refreshOfflineDraftBanner();
         UiMotion.playSubtleEntrance(view.findViewById(R.id.report_content_root));
 
         return view;
     }
 
-    /** KI-15: keep the Duplicate Guard card (upvote count, button state) in step with live ticket data. */
-    private final DataManager.OnDataChangeListener duplicateGuardRefresher = () -> {
-        if (isAdded() && getView() != null) {
-            getView().post(() -> {
-                if (isAdded()) refreshDuplicateCubicleGuard();
-            });
-        }
-    };
-
     @Override
     public void onStart() {
         super.onStart();
         OfflineReportQueue.registerGlobalAutoSync(requireContext());
         refreshOfflineDraftBanner();
-        DataManager.getInstance().addListener(duplicateGuardRefresher);
-    }
-
-    @Override
-    public void onStop() {
-        DataManager.getInstance().removeListener(duplicateGuardRefresher);
-        super.onStop();
     }
 
     private void handleSubmitClick() {
         if (!isLocationComplete()) {
-            GlassBanner.show(getActivity(), "Select Building, Block, Floor & Cubicle (or Scan Door QR) first");
+            GlassBanner.show(getActivity(), "Select Building, Block & Floor (or Scan Door QR) first");
             return;
         }
         if (isAiAnalyzing) {
@@ -733,7 +719,7 @@ public class ReportIncidentScreen extends Fragment {
             etIncidentNotes.setText("");
             isProgrammaticNoteUpdate = false;
         }
-        // Same as after an online submit: building, block and floor stay, the cubicle must be picked again
+        // Same as after an online submit: building, block and floor stay
         selectedStall = null;
         updateLocationViews(false);
         showCapturedPhotoUi();
@@ -793,7 +779,8 @@ public class ReportIncidentScreen extends Fragment {
         setAiLoadingState(true);
 
         String loc = isLocationComplete()
-                ? selectedBuilding + " " + selectedBlock + " (" + selectedFloor + ", " + selectedStall + ")"
+                ? selectedBuilding + " " + selectedBlock + " (" + selectedFloor
+                        + (selectedStall != null ? ", " + selectedStall : "") + ")"
                 : (selectedBuilding != null
                         ? selectedBuilding + (selectedBlock != null ? " " + selectedBlock : "") + (selectedFloor != null ? " (" + selectedFloor + ")" : "")
                         : "the selected UM restroom");
@@ -1208,8 +1195,7 @@ public class ReportIncidentScreen extends Fragment {
     private boolean isLocationComplete() {
         return selectedBuilding != null
                 && selectedBlock != null
-                && selectedFloor != null
-                && selectedStall != null;
+                && selectedFloor != null;
     }
 
     private void updateLocationViews(boolean fromQr) {
@@ -1219,7 +1205,7 @@ public class ReportIncidentScreen extends Fragment {
 
         if (tvLocationSource != null) {
             if (fromQr) {
-                tvLocationSource.setText("Step 1 • Entrance QR Scanned (Pick Cubicle / Sink)");
+                tvLocationSource.setText("Step 1 • Floor QR Scanned");
             } else if (isLocationComplete()) {
                 tvLocationSource.setText("Step 1 • Location Selected");
             } else {
@@ -1241,220 +1227,17 @@ public class ReportIncidentScreen extends Fragment {
 
         if (tvFacilityDetail != null) {
             if (selectedFloor == null && selectedStall == null) {
-                tvFacilityDetail.setText("Scan entrance QR or pick Building, Block, Floor & Cubicle");
+                tvFacilityDetail.setText("Scan the floor QR or pick Building, Block & Floor");
             } else {
                 String flr = selectedFloor != null ? selectedFloor : "Select Floor";
-                String stl = selectedStall != null ? selectedStall : "Tap Cubicle / Sink below";
-                tvFacilityDetail.setText(flr + " • " + stl);
+                tvFacilityDetail.setText(selectedStall != null ? flr + " • " + selectedStall : flr);
             }
         }
 
         stylePickerChip(btnPickBuilding, selectedBuilding, "Building", primary, textSecondary);
         stylePickerChip(btnPickBlock, selectedBlock, "Block", primary, textSecondary);
         stylePickerChip(btnPickFloor, selectedFloor, "Floor", primary, textSecondary);
-        stylePickerChip(btnPickStall, selectedStall, "Cubicle", primary, textSecondary);
-        refreshDuplicateCubicleGuard();
         // Never overwrite user/AI-drafted notes when location pickers change
-    }
-
-    private void refreshDuplicateCubicleGuard() {
-        if (cardDuplicateGuard == null) return;
-        if (!isLocationComplete()) {
-            cardDuplicateGuard.setVisibility(View.GONE);
-            return;
-        }
-        Ticket openTicket = DataManager.getInstance().findOpenTicketForStall(
-                selectedBuilding, selectedBlock, selectedFloor, selectedStall);
-        if (openTicket == null) {
-            cardDuplicateGuard.setVisibility(View.GONE);
-            return;
-        }
-
-        cardDuplicateGuard.setVisibility(View.VISIBLE);
-        String myUid = LoginScreen.getCurrentUserId(requireContext());
-        boolean isMyReport = myUid != null && !myUid.isEmpty() && myUid.equals(openTicket.getReporterUid());
-        boolean alreadyUpvoted = myUid != null && !myUid.isEmpty() && openTicket.getUpvoterUids().contains(myUid);
-
-        if (tvDuplicateTicketInfo != null) {
-            int upvotes = openTicket.getUpvoteCount();
-            String extra = isMyReport
-                    ? "You reported this ticket • Track progress on Heatmap"
-                    : (upvotes + " upvote" + (upvotes == 1 ? "" : "s") + " • ≥3 upvotes escalates to Urgent");
-            tvDuplicateTicketInfo.setText(openTicket.getDisplayCode() + " • " + openTicket.getIssueLabel() + "\n" + extra);
-        }
-        if (btnUpvoteDuplicate != null) {
-            if (isMyReport) {
-                btnUpvoteDuplicate.setEnabled(false);
-                btnUpvoteDuplicate.setAlpha(0.65f);
-                btnUpvoteDuplicate.setText("Your Active Report (Cannot Self-Upvote)");
-                btnUpvoteDuplicate.setOnClickListener(null);
-            } else if (alreadyUpvoted) {
-                btnUpvoteDuplicate.setEnabled(false);
-                btnUpvoteDuplicate.setAlpha(0.75f);
-                btnUpvoteDuplicate.setText("Already Upvoted ✓");
-                btnUpvoteDuplicate.setOnClickListener(null);
-            } else {
-                btnUpvoteDuplicate.setEnabled(true);
-                btnUpvoteDuplicate.setAlpha(1f);
-                btnUpvoteDuplicate.setText("Upvote & Add Note/Photo (+3 XP)");
-                btnUpvoteDuplicate.setOnClickListener(v -> showDuplicateUpvoteSheet(openTicket));
-            }
-        }
-    }
-
-    private void showDuplicateUpvoteSheet(@NonNull Ticket openTicket) {
-        if (!isAdded() || getActivity() == null) return;
-        ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
-        if (contentRoot == null) return;
-
-        final String tag = "jiesync_upvote_sheet";
-        View existing = contentRoot.findViewWithTag(tag);
-        if (existing != null) contentRoot.removeView(existing);
-
-        FrameLayout overlay = new FrameLayout(requireContext());
-        overlay.setTag(tag);
-        overlay.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.setClickable(true);
-        overlay.setFocusable(true);
-        overlay.setElevation(dp(34));
-
-        View scrim = new View(requireContext());
-        scrim.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        scrim.setBackgroundColor(Color.parseColor("#8A06090F"));
-        scrim.setAlpha(0f);
-        overlay.addView(scrim);
-
-        LinearLayout sheet = new LinearLayout(requireContext());
-        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        sheetParams.setMargins(dp(12), dp(48), dp(12), dp(22));
-        sheet.setLayoutParams(sheetParams);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackgroundResource(R.drawable.bg_bottom_sheet);
-        sheet.setPadding(dp(20), dp(14), dp(20), dp(18));
-        sheet.setClickable(true);
-        sheet.setTranslationY(dp(280));
-        sheet.setAlpha(0f);
-
-        Runnable dismiss = () -> {
-            scrim.animate().alpha(0f).setDuration(160).start();
-            sheet.animate().translationY(dp(240)).alpha(0f).setDuration(180)
-                    .withEndAction(() -> contentRoot.removeView(overlay)).start();
-        };
-
-        int textPrimary = resolveThemeColor(android.R.attr.textColorPrimary);
-        int textSecondary = resolveThemeColor(android.R.attr.textColorSecondary);
-        int amberText = ContextCompat.getColor(requireContext(), R.color.pill_amber_text);
-        Uri attachedPhoto = findFirstRealPhotoUri();
-
-        TextView tvTitle = new TextView(requireContext());
-        tvTitle.setText("Upvote Active Ticket • " + openTicket.getDisplayCode());
-        tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(17f);
-        tvTitle.setTypeface(null, Typeface.BOLD);
-        sheet.addView(tvTitle);
-
-        String photoHint = attachedPhoto != null ? "\nYour attached photo will also be added to this ticket." : "";
-        TextView tvSub = new TextView(requireContext());
-        tvSub.setText(openTicket.getIssueLabel() + " • " + openTicket.getFullLocation()
-                + "\nAdd an optional update note for JPPHB (≥3 upvotes escalates to Urgent)." + photoHint);
-        tvSub.setTextColor(textSecondary);
-        tvSub.setTextSize(12.5f);
-        tvSub.setPadding(0, dp(4), 0, dp(12));
-        sheet.addView(tvSub);
-
-        android.widget.EditText etAddOn = new android.widget.EditText(requireContext());
-        etAddOn.setHint("Optional extra note (e.g. water now flooding outside cubicle)...");
-        String prefill = (etIncidentNotes != null && etIncidentNotes.getText() != null)
-                ? etIncidentNotes.getText().toString().trim()
-                : "";
-        if (!prefill.isEmpty()) {
-            etAddOn.setText(prefill);
-            etAddOn.setSelection(prefill.length());
-        }
-        etAddOn.setTextColor(textPrimary);
-        etAddOn.setHintTextColor(textSecondary);
-        etAddOn.setTextSize(13.5f);
-        etAddOn.setMinLines(2);
-        etAddOn.setGravity(Gravity.TOP | Gravity.START);
-        etAddOn.setBackgroundResource(R.drawable.bg_liquid_glass_pill);
-        etAddOn.setPadding(dp(12), dp(10), dp(12), dp(10));
-        sheet.addView(etAddOn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        MaterialButton btnConfirm = new MaterialButton(requireContext());
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        cLp.topMargin = dp(12);
-        btnConfirm.setLayoutParams(cLp);
-        btnConfirm.setText("Confirm Upvote (+3 XP)");
-        btnConfirm.setAllCaps(false);
-        btnConfirm.setTextColor(Color.WHITE);
-        btnConfirm.setTextSize(14f);
-        btnConfirm.setTypeface(null, Typeface.BOLD);
-        btnConfirm.setBackgroundTintList(ColorStateList.valueOf(BrandColors.warningFill(requireContext())));
-        btnConfirm.setCornerRadius(dp(14));
-        btnConfirm.setOnClickListener(v -> {
-            btnConfirm.setEnabled(false);
-            String addOnNote = etAddOn.getText() != null ? etAddOn.getText().toString().trim() : "";
-            DataManager.getInstance().upvoteTicket(
-                    requireContext(),
-                    openTicket.getId(),
-                    attachedPhoto,
-                    addOnNote,
-                    new DataManager.OnSubmitCallback() {
-                        @Override
-                        public void onSuccess(String ticketId, int xpAwarded, double waterSavedLiters) {
-                            if (!isAdded()) return;
-                            dismiss.run();
-                            if (btnUpvoteDuplicate != null) {
-                                btnUpvoteDuplicate.setEnabled(false);
-                                btnUpvoteDuplicate.setText("Upvoted ✓ (+" + xpAwarded + " XP)");
-                                btnUpvoteDuplicate.setAlpha(0.85f);
-                            }
-                            // KI-15: show the new count straight away; the live listener confirms it
-                            if (tvDuplicateTicketInfo != null) {
-                                int upvotes = openTicket.getUpvoteCount() + 1;
-                                tvDuplicateTicketInfo.setText(openTicket.getDisplayCode() + " • " + openTicket.getIssueLabel()
-                                        + "\n" + upvotes + " upvote" + (upvotes == 1 ? "" : "s")
-                                        + (upvotes >= 3 ? " • Escalated to Urgent" : " • ≥3 upvotes escalates to Urgent"));
-                            }
-                            GlassBanner.show(getActivity(), "Upvoted " + openTicket.getDisplayCode() + " • +" + xpAwarded + " XP");
-                        }
-
-                        @Override
-                        public void onFailure(String errorMessage) {
-                            if (!isAdded()) return;
-                            btnConfirm.setEnabled(true);
-                            GlassBanner.show(getActivity(), errorMessage);
-                        }
-                    }
-            );
-        });
-        sheet.addView(btnConfirm);
-
-        MaterialButton btnCancel = new MaterialButton(requireContext());
-        LinearLayout.LayoutParams xLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        xLp.topMargin = dp(6);
-        btnCancel.setLayoutParams(xLp);
-        btnCancel.setText("Cancel");
-        btnCancel.setAllCaps(false);
-        btnCancel.setTextColor(textPrimary);
-        btnCancel.setBackgroundTintList(ColorStateList.valueOf(
-                resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant)));
-        btnCancel.setCornerRadius(dp(14));
-        btnCancel.setOnClickListener(v -> dismiss.run());
-        sheet.addView(btnCancel);
-
-        scrim.setOnClickListener(v -> dismiss.run());
-        overlay.addView(sheet);
-        contentRoot.addView(overlay);
-        scrim.animate().alpha(1f).setDuration(180).start();
-        sheet.animate().translationY(0f).alpha(1f).setDuration(240)
-                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
     }
 
     private void stylePickerChip(MaterialButton btn, @Nullable String value, String placeholder, int primary, int textSecondary) {
@@ -1485,7 +1268,8 @@ public class ReportIncidentScreen extends Fragment {
         selectedBuilding = emptyToNull(draft.building);
         selectedBlock = emptyToNull(draft.block);
         selectedFloor = emptyToNull(draft.floor);
-        selectedStall = emptyToNull(draft.stall);
+        // Older drafts may carry a cubicle; reports are per floor now, so only keep the water dispenser unit
+        selectedStall = CampusDirectory.isWaterDispenser(selectedBuilding) ? emptyToNull(draft.stall) : null;
         selectedFaultIndex = draft.faultIndex;
         capturedPhotoUris.clear();
         List<Uri> storedUris = draft.getPhotoUris();

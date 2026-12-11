@@ -548,7 +548,22 @@
                         android:insetBottom="0dp"
                         android:minWidth="0dp"
                         android:paddingHorizontal="12dp"
-                        android:text="Issues Only"
+                        android:text="Issues"
+                        android:textAllCaps="false"
+                        android:textSize="11.5sp"
+                        app:cornerRadius="15dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/chip_map_academic"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginEnd="6dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="Academic"
                         android:textAllCaps="false"
                         android:textSize="11.5sp"
                         app:cornerRadius="15dp" />
@@ -569,7 +584,7 @@
                         app:cornerRadius="15dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/chip_map_academic"
+                        android:id="@+id/chip_map_water"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="30dp"
@@ -577,7 +592,7 @@
                         android:insetBottom="0dp"
                         android:minWidth="0dp"
                         android:paddingHorizontal="12dp"
-                        android:text="Academic"
+                        android:text="Water"
                         android:textAllCaps="false"
                         android:textSize="11.5sp"
                         app:cornerRadius="15dp" />

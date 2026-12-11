@@ -1,0 +1,32 @@
+#!/bin/sh
+# Blocks commits that would publish keys or per-developer Firebase config.
+# Turn it on once per clone:   git config core.hooksPath .githooks
+# Skip it for one commit (only if you are sure):   git commit --no-verify
+
+fail=0
+
+# 1. Files that must never be committed
+blocked_files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E \
+  '(^|/)(google-services\.json|\.firebaserc|local\.properties|\.env(\..*)?|.*\.(jks|keystore|p12|pem|bak)|.*service-?account.*\.json)$')
+if [ -n "$blocked_files" ]; then
+  echo "pre-commit: these files must not be committed:"
+  echo "$blocked_files" | sed 's/^/  - /'
+  echo "  Unstage them with: git restore --staged <file>"
+  fail=1
+fi
+
+# 2. Secrets inside the added lines of any staged file
+secret_pattern='AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"[[:space:]]*:'
+hits=$(git diff --cached -U0 --no-color | grep -E '^\+[^+]' | grep -nE "$secret_pattern")
+if [ -n "$hits" ]; then
+  echo "pre-commit: possible secret in staged changes:"
+  echo "$hits" | cut -c1-160 | sed 's/^/  /'
+  echo "  Move it to local.properties (git-ignored) and read it through BuildConfig."
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: commit blocked."
+  exit 1
+fi
+exit 0

@@ -131,6 +131,31 @@ public final class DemoTicketRepository implements TicketRepository {
     }
 
     @Override
+    public void assignToStaff(@NonNull String ticketId, @NonNull TicketStatus expectedStatus,
+                              @NonNull String adminUid, @NonNull String assigneeUid,
+                              @NonNull String assigneeName, @NonNull Callback callback) {
+        mainHandler.postDelayed(() -> {
+            int index = indexOf(ticketId);
+            if (index < 0 || tickets.get(index).getStatus() != expectedStatus
+                    || !(expectedStatus == TicketStatus.REPORTED
+                         || expectedStatus == TicketStatus.DISPATCHED
+                         || expectedStatus == TicketStatus.IN_REPAIR)) {
+                callback.onFailure(new IllegalStateException("Ticket was already updated."));
+                return;
+            }
+            Ticket updated = tickets.get(index).copy()
+                    .setAssignedStaffUid(assigneeUid)
+                    .setAssignedStaffName(assigneeName);
+            if (expectedStatus == TicketStatus.REPORTED) {
+                updated.setStatus(TicketStatus.DISPATCHED).setDispatchedAt(new Date());
+            }
+            tickets.set(index, updated);
+            notifyQueueListeners();
+            callback.onSuccess();
+        }, FAKE_NETWORK_DELAY_MS);
+    }
+
+    @Override
     public void releaseTicket(@NonNull String ticketId, @NonNull String staffUid, boolean isAdmin,
                               @NonNull Callback callback) {
         mainHandler.postDelayed(() -> {
@@ -183,7 +208,8 @@ public final class DemoTicketRepository implements TicketRepository {
     }
 
     @Override
-    public void addSampleTickets(@NonNull String reporterUid, @NonNull Callback callback) {
+    public void addSampleTickets(@NonNull String reporterUid, @NonNull List<byte[]> photos,
+                                 @NonNull Callback callback) {
         tickets.addAll(SampleTickets.create(reporterUid));
         notifyQueueListeners();
         mainHandler.post(callback::onSuccess);

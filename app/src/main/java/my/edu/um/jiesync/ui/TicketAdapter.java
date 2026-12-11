@@ -281,40 +281,32 @@ public class TicketAdapter extends ListAdapter<Ticket, TicketAdapter.TicketViewH
         }
 
         private void bindPrimaryButton(Context ctx, Ticket t) {
-            TicketStatus status = t.getStatus();
-            if (!status.canStaffAdvance()) {
+            OpsAction action = OpsAction.forTicket(t, currentStaffUid, isAdmin);
+            if (action == null) {
                 btnPrimary.setVisibility(View.GONE); // Pending Verification: students close it (FR5.1)
                 return;
             }
             btnPrimary.setVisibility(View.VISIBLE);
 
-            String label;
+            String label = action.label;
             int background;
-            switch (status) {
-                case REPORTED:
-                    label = "Accept & Dispatch";
-                    background = R.color.emerald_fill;
-                    break;
-                case DISPATCHED:
-                    label = "Start Repair";
+            switch (action.kind) {
+                case START_REPAIR:
                     background = R.color.cobalt_fill;
                     break;
-                case IN_REPAIR:
+                case REASSIGN:
+                    background = R.color.cobalt_fill;
+                    break;
+                case DISPATCH:
+                case UPLOAD_PROOF:
                 default:
-                    label = "Upload Proof";
                     background = R.color.emerald_fill;
                     break;
             }
 
             boolean busy = busyTicketIds.contains(t.getId());
-            String assignedUid = t.getAssignedStaffUid();
-            boolean lockedByOther = (status == TicketStatus.DISPATCHED || status == TicketStatus.IN_REPAIR)
-                    && !TextUtils.isEmpty(assignedUid)
-                    && !assignedUid.equals(currentStaffUid)
-                    && !isAdmin;
-
-            if (lockedByOther) {
-                btnPrimary.setText("Assigned to " + shortName(t.getAssignedStaffName()));
+            if (!action.isEnabled()) {
+                btnPrimary.setText(label);
                 btnPrimary.setEnabled(false);
                 btnPrimary.setAlpha(0.55f);
                 btnPrimary.setBackgroundTintList(ColorStateList.valueOf(color(ctx, R.color.slate_gray)));
