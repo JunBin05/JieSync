@@ -2,7 +2,7 @@
  * UM JieSync Cloud Functions
  *
  * 1. notifyReporterOnStatusChange (FR4.3): FCM push notification on ticket status change.
- * 2. triageRestroomPhoto (FR3.1-FR3.3): Authenticated Gemini 2.5 Flash Vision proxy.
+ * 2. triageRestroomPhoto (FR3.1-FR3.3): Authenticated Gemini 3.5 Flash Vision proxy.
  * 3. autoResolveStaleVerifications (FR5.1-FR5.2): 48h TTL auto-resolution + water savings credit.
  */
 const { onDocumentUpdated } = require("firebase-functions/v2/firestore");
@@ -16,7 +16,7 @@ const { getMessaging } = require("firebase-admin/messaging");
 
 initializeApp();
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash";
 const STALE_VERIFICATION_MS = 48 * 60 * 60 * 1000;
 
 function flowRateForIssue(issueType) {

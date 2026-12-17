@@ -249,7 +249,7 @@ public final class AiTriageService {
 
             JSONObject resp = new JSONObject(sb.toString());
             JSONObject parsed = resp.has("result") ? resp.getJSONObject("result") : resp;
-            return parseVisionJsonResult(parsed, loc, "Gemini 2.5 Flash (Cloud Proxy)");
+            return parseVisionJsonResult(parsed, loc, "Gemini 3.5 Flash (Cloud Proxy)");
         } catch (Exception e) {
             // Unreachable (not deployed, connection reset): skip it for the rest of this session so later
             // reports go straight to the next engine instead of waiting on the same failure again
